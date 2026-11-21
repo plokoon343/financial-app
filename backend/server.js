@@ -35,6 +35,7 @@ const { parseOpayStatement } = require('./lib/opayStatement');
 const { extractStatement: llmExtractStatement } = require('./lib/llmStatement');
 const { extractCounterparty, contactKey, familySignal, isSelf } = require('./lib/counterparty');
 const { inferHolderName, paysHolder } = require('./lib/personName');
+const { displayName: personDisplayName, isPersonContact } = require('./lib/peopleFilter');
 const { normalizeAmount } = require('./lib/amount');
 const { MONTH_MAP, fixYear, isSaneDate, normalizeAnyDate } = require('./lib/dates');
 const inboundEmail = require('./lib/inboundEmail');
@@ -8101,6 +8102,9 @@ app.get('/api/contacts', auth, async (req, res) => {
         id: c._id,
         name: c.label || c.name,
         realName: c.name,
+        // Insights "People you send to" (Round 12 E): people only, in title case.
+        isPerson: isPersonContact(c, req.user.name),
+        displayName: personDisplayName(c.label || c.name),
         bank: c.bank || '',
         account: c.account || '',
         sentTotal: Math.round(c.sentTotal || 0),

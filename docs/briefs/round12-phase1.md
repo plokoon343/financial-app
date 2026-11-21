@@ -195,3 +195,29 @@ Not verified: this needs a new build on a device. Taking a screenshot on the sig
 - The card opens `/insights` as a whole; there is no per-insight view to focus yet (Part E).
 - Plan icon is Ionicons `disc` (board draws concentric rings). The texture is untouched: Insights and You use the same `GradientBg`/`Screen` as before.
 - tsc clean, `expo lint` 0 errors (12 old warnings), contrast audit 414 passed. Not seen on a device; no screenshots.
+
+## Part E progress note (21 Nov 2026, mobile + backend commits)
+
+**Board read.** Canvas "Automonie UI Direction", board "Insights tab" (`Insights.dc.html`): header, Week / Month / 3 months switcher, "What changed" (three rows), the "Other" card, "People you send to" with the footer "Banks, your own accounts and shops like Chowdeck are left out here. Based on N transactions, updated X ago", pill tab bar. The texture is the app's existing `GradientBg`, untouched.
+
+**Built (mobile `(tabs)/insights/index.tsx`, `lib/insightsView.ts`, `TopPeopleCard.tsx`).**
+- Period switcher Week, Month, 3 months, month arrows kept (hidden on Week, which is always the last 7 days). Week and 3 months show the period cards only (What changed, Other, Income vs Expense, Where it went, Share of income, merchants, people). The personality, voice, spotlight, bank charges, projection, savings rate, 6-month trend, last 7 days, recaps and streak chips are month ideas and show on Month only.
+- What changed: up to three largest category changes against the period before (week vs week, month vs month, 3 months vs the 3 before), from the same transactions as the rest of the screen. Under N1,000 is dropped, Other has its own card. Tapping a row scrolls to "Where it went"; there is no per-category view to open yet.
+- Other card above 10 percent: "X% is still Other", "Sort N transactions", opens `/actions?kinds=category,grouped_category` (the same Quick look door Money uses). That filter is by card kind, so it opens every sort card, not only the Other rows; N counts the Other rows in the period. Narrowing to exactly those rows needs a server filter and was not done.
+- Merchants: own card "Where you spend", `LogoTile`, two-line names, share of income.
+- Personality: one Share button, Alert choice of Square post or Story (9:16), the "Share as a story" link removed. The tagline is Naija English; the two Pidgin lines (Ghost Spender, Ajo Loyalist) moved to an optional `caption` shown under the blurb on Insights only. Other surfaces (profile, recap, wrapped) now show the English tagline too.
+- "Based on N transactions, updated X ago" ends What changed, Other, Income vs Expense, Where it went, Share of income, merchants, spotlight, bank charges, personality, voice, net trend, last 7 days and People. N is the count of rows each card really uses. The time is the transaction fetch time (`lastFetchedAt`); when only the phone cache has been read it says "Based on N transactions" with no time. The streak chips, recaps and archetype-evolution line carry no footer because they rest on no row count.
+
+**People filter: both sides, one rule.** Backend (`backend/lib/peopleFilter.js`, `/api/contacts`): each contact now carries `isPerson` and `displayName`. `isPerson` is the user's own tag (family or friend) or `isPlausiblePerson` from `personName.js`, the Round 11 gate, reused as is; business and self tags and the account holder's own name (`isSelf`) are never people. `displayName` title-cases an ALL CAPS name and keeps hyphens. Mobile only lists `isPerson === true` (an older server that does not say shows nobody, not a bank) and draws `displayName`. The "Are these family?" prompt got the same gate. Test: `backend/lib/peopleFilter.test.js` (FLUMFB, ACCESS, Access Bank, UBA, ZBN, OPay, Chowdeck, shops, the holder, self and business tags all excluded) plus `scripts/insights-view.test.ts` on the mobile list. The People screen still lists every contact; only the Insights card is people-only.
+
+**Where things landed.**
+- Ask Automonie: the + sheet already had it ("Ask about your money", flag `assistant`); now also a row on Plan above Income report, same flag. Route `/assistant`.
+- Cashflow forecast: already on Plan twice (the until-payday timeline and the "Where November is heading" card both open `/cashflow`). Removed from Insights only.
+- Smart categorise: new Settings row under "Account and money" (and in the settings search index), route `/smart-categorize`.
+- The purple (`featureColors.cashflow`) go-deeper cards are gone with them.
+
+**Not matched to the board / open.**
+- The board's People card shows an initial circle; the app card has no avatar (rows are name, count and amount). Not added.
+- Week uses a fixed last 7 days, not Mon to Sun.
+- The Insights tab content was never opened on a device. tsc clean, `expo lint` 0 errors (12 old warnings, none in these files), contrast audit 414 passed, new tests pass, backend `npm test` 75/75. No screenshots in Dark, Light and Teal.
+- Copy check on the diff: no emoji, no em dash, no "Transfer" added.

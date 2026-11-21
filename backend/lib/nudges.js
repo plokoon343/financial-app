@@ -75,7 +75,7 @@ function evaluate(s, now) {
 
   const expenses = txns.filter((t) => t.type === 'expense');
   const thisMonth = expenses.filter((t) => lagosDay(t.date).slice(0, 7) === L.monthKey);
-  const daysLeft = L.daysInMonth - L.dom;
+  const daysLeft = L.daysInMonth - L.dom + 1; // Round 12 Part A: today counts, same rule as Home and Plan
 
   // Budgets: at 80% with more than 5 days left, or over.
   for (const b of s.budgets || []) {

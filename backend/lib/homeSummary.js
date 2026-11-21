@@ -10,6 +10,14 @@
 
 const round = (n) => Math.round(n);
 
+// Round 12 Part A: "today" as a Lagos calendar date, so a server clocked in UTC does not count
+// the wrong day between midnight and 1am in Lagos. Returned as a local-midnight Date whose
+// year/month/date are the Lagos ones, which is what the day maths below reads.
+function lagosCalendarDate(now = new Date()) {
+  const l = new Date(now.getTime() + 3600000);
+  return new Date(l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate());
+}
+
 // Whole days from today through the last day of the month, today included.
 function daysLeftInMonth(now) {
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -76,4 +84,4 @@ function homeSummary({ now = new Date(), monthlyIncome = 0, monthIncome = 0, mon
   };
 }
 
-module.exports = { homeSummary, billsDueThisMonth, daysLeftInMonth, safeToSpendFor, safeToSpendBreakdown };
+module.exports = { lagosCalendarDate, homeSummary, billsDueThisMonth, daysLeftInMonth, safeToSpendFor, safeToSpendBreakdown };

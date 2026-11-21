@@ -117,3 +117,30 @@ Every part A to K is built, committed and pushed, and the level and XP engine wi
 - **Part K left the phone mockups alone** because the redesigned screens had never been run, so there was nothing real to screenshot. Its other two tasks shipped and the site is live.
 - **The XP backfill has never been run**, so every user is at zero. Sharing a card earns no XP because the server never records a share.
 - **Insights had no reachable door** on build `455f8ec5`; two were added on 21 Nov (`7dd22a0`) as a patch. Part D of this round replaces that patch with the real structure.
+
+## Part A progress note (21 Nov 2026)
+
+**Inventory (step 1).** Safe to spend / per-day / days left / bills due were worked out in:
+1. `backend/lib/homeSummary.js` (`homeSummary`, `daysLeftInMonth`, `billsDueThisMonth`), behind `/api/home/summary`. Home hero.
+2. `backend/server.js` `/api/cashflow/forecast`: its own safe-to-spend (money left this month minus bills AFTER today up to a pay day that defaults to 28). Plan hero card and the Cashflow screen.
+3. `finpilot-mobile/src/app/(tabs)/grow.tsx`: its own day count (`lastDay - date`, today excluded) and its own per-day (`safeToSpend / days`).
+4. `finpilot-mobile/src/lib/homeView.ts` `billsThisWeek`: bills only, by `dueDate`.
+5. `finpilot-mobile/src/lib/planView.ts` `comingUp` + grow.tsx merge: Plan's Coming up (bills, subscriptions, regular payments, light).
+6. `backend/lib/nudges.js` budget nudge `daysLeft` (today excluded).
+7. `cashflow.tsx` copy ("before your next income, about day N").
+
+**Diagnosis (step 2).**
+- Days: Home counted today (server, 10), Plan did not (client, 9). Bug.
+- Safe to spend: Home = max(stated income, income so far) minus spent minus bills and subs due today to month end. Plan = actual income minus spend minus bills strictly after today (so Netflix due today was missed) up to a guessed pay day. The 31,000 gap is bills the two windows disagreed on. Bug in Plan (and the pay day default is exactly what Part F refused to trust).
+- Bills this week: Home read bills only and by `dueDate`; Plan reads `nextDue` across four sources. Netflix is a subscription, so Home said "None due". Home's bills-only choice was deliberate in Round 11.
+- Light badge: `electricityUpcoming` clamped `days` to 0 but kept the past rhythm date (22 Sep). Bug.
+- Home "Updated 3 hours ago": the label used the last transaction time, not the last fetch. Home already reloads on every focus.
+- Server day boundary: Home used server (UTC) time, so Lagos 00:00 to 01:00 counted the previous day.
+
+**Done.** One server function `computeSafeToSpend` (server.js) feeds both `/api/home/summary` and `/api/cashflow/forecast`, which now returns `safeToSpend`, `dailyAllowance`, `daysLeft`, `billsDue`, `breakdown` from it. Plan and Cashflow read those fields. One mobile selector `upcomingAll` / `dueThisWeek` (planView.ts) feeds Plan's Coming up and Home's Bills this week (today plus six days). Days use Lagos time and count today, tests for 21 to 30 Nov on both sides. Light badge shows today when overdue. Home's Updated label uses the last fetch while online.
+
+**Changed knowingly.**
+- Home's bills-only tile now includes subscriptions, regular payments and the light rhythm (the owner's Netflix case). Reverses the Round 11 choice.
+- Plan/Cashflow safe to spend is now "rest of the calendar month", not "until the next pay day". Part F's refusal to trust the default pay day of 28 applies here too; the forecast chart itself still models pay day. Cashflow copy changed to match. A balance typed on the Cashflow screen still overrides the starting money, using the same bills window.
+- Budget nudges now count today in "days to go" (threshold of 5 unchanged).
+- Not touched: notification text that quotes safe to spend (none found); widgets do not exist yet.

@@ -1,6 +1,6 @@
 'use strict';
 // Run: node backend/lib/homeSummary.test.js
-const { homeSummary, billsDueThisMonth, daysLeftInMonth, safeToSpendFor } = require('./homeSummary');
+const { homeSummary, billsDueThisMonth, daysLeftInMonth, safeToSpendFor, lagosCalendarDate } = require('./homeSummary');
 
 let pass = 0, fail = 0;
 const check = (label, cond, extra = '') => { if (cond) pass++; else { fail++; console.log(`FAIL  ${label}`, extra); } };
@@ -47,6 +47,17 @@ check('no income: not even when nothing is committed', safeToSpendFor(0, 0) === 
 check('income set: the figure is the money left', safeToSpendFor(77000, 45000) === 45000);
 check('income set: never below zero', safeToSpendFor(77000, -5000) === 0);
 check('income set: rounded to whole naira', safeToSpendFor(77000, 45000.4) === 45000);
+
+// Round 12 Part A: days left counts today, 21 Nov to 30 Nov is 10 (Plan used to say 9).
+check('21 Nov to 30 Nov is 10 days, today counted', daysLeftInMonth(new Date(2026, 10, 21)) === 10);
+check('30 Nov is 1 day left', daysLeftInMonth(new Date(2026, 10, 30)) === 1);
+const nov21 = homeSummary({ now: new Date(2026, 10, 21), monthlyIncome: 300000, monthIncome: 0, monthExpense: 0,
+  bills: [{ amount: 4400, nextDue: new Date(2026, 10, 21), status: 'active' }], subs: [{ cost: 3000, nextPayment: new Date(2026, 10, 26), status: 'active' }] });
+check('bill due today is inside the safe-to-spend window', nov21.billsDue === 7400 && nov21.safeToSpend === 292600, nov21);
+check('allowance spreads over 10 days', nov21.dailyAllowance === 29250 && nov21.daysLeft === 10, nov21);
+// Lagos is UTC+1: 23:30 UTC on 20 Nov is already 21 Nov in Lagos.
+const lg = lagosCalendarDate(new Date(Date.UTC(2026, 10, 20, 23, 30)));
+check('lagos date rolls over at 23:00 UTC', lg.getDate() === 21 && lg.getMonth() === 10, lg);
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

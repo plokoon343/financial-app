@@ -52,7 +52,7 @@ const compliance = require('./lib/compliance');
 const { brandFor } = require('./lib/subscriptionBrands');
 const nudges = require('./lib/nudges');
 const journey = require('./lib/journey');
-const { homeSummary, safeToSpendFor } = require('./lib/homeSummary');
+const { homeSummary, safeToSpendFor, lagosCalendarDate } = require('./lib/homeSummary');
 const trackingSummary = require('./lib/trackingSummary');
 const promo = require('./lib/promo');
 const txnNotify = require('./lib/txnNotify');
@@ -10956,13 +10956,27 @@ app.get('/api/cashflow/forecast', auth, async (req, res) => {
       if (shortfallDate === null && balance < 0) shortfallDate = iso;
     }
 
-    // Safe to spend today = starting money minus committed bills and subscriptions
-    // (not day-to-day spend) before the next income lands.
-    let committed = 0;
-    for (let i = 1; i < nextIncomeIdx && i <= days; i++) {
-      const d = new Date(today); d.setDate(d.getDate() + i);
-      committed += dayOutflow(d.getDate());
-    }
+    // Round 12 Part A: safe to spend, the per-day allowance, days left and the explainer all come from
+    // computeSafeToSpend, the same function Home reads, so Plan and Home cannot disagree. This used to
+    // be a second formula (actual money left this month minus bills strictly AFTER today, up to a
+    // guessed pay day that defaulted to 28), which is how Plan showed 227,326 against Home's 258,326.
+    // The one case that stays its own number is a balance the user typed in: that is their own
+    // starting figure, so it is that balance minus the same bills window (today to month end).
+    const safe = await computeSafeToSpend(req.user, req.query, new Date());
+    const fig = safe.summary;
+    const figures = hasEntered
+      ? (() => {
+        const v = safeToSpendFor(monthlyIncome, entered - fig.billsDue);
+        return {
+          safeToSpend: v, dailyAllowance: v == null ? null : Math.round(v / fig.daysLeft / 50) * 50,
+          breakdown: monthlyIncome ? [
+            { label: 'Money you have now', amount: Math.round(entered) },
+            { label: 'Minus bills and subscriptions still due this month', amount: -Math.round(fig.billsDue) },
+            { label: 'Safe to spend', amount: v, isResult: true },
+          ] : null,
+        };
+      })()
+      : { safeToSpend: fig.safeToSpend, dailyAllowance: fig.dailyAllowance, breakdown: fig.breakdown };
 
     res.json({
       days,
@@ -10970,18 +10984,13 @@ app.get('/api/cashflow/forecast', auth, async (req, res) => {
       startingFrom: hasEntered ? 'entered' : 'this_month',
       dailyBurn: Math.round(dailyBurn),
       monthlyIncome, payDay, incomeModeled: !!monthlyIncome,
-      // With no stated income there is no honest safe-to-spend figure: the money on
-      // hand says nothing about what still has to last until the next one lands.
-      // Home has always said so; this screen used to show a number anyway, which is
-      // how Plan could say "add your monthly income" above a safe-to-spend hero
-      // (round 6, B4). null, and the client shows the money on hand instead.
-      safeToSpend: safeToSpendFor(monthlyIncome, start - committed),
-      // Round 6, Block 9: the number explainer's working, same shape as Home's.
-      breakdown: monthlyIncome ? [
-        { label: 'Money you have now', amount: Math.round(start) },
-        { label: 'Minus bills and subscriptions due before your next pay day', amount: -Math.round(committed) },
-        { label: 'Safe to spend', amount: safeToSpendFor(monthlyIncome, start - committed), isResult: true },
-      ] : null,
+      // With no stated income there is no honest safe-to-spend figure (round 6, B4): null, and the
+      // client shows the money on hand instead.
+      safeToSpend: figures.safeToSpend,
+      dailyAllowance: figures.dailyAllowance,
+      daysLeft: fig.daysLeft,
+      billsDue: fig.billsDue,
+      breakdown: figures.breakdown,
       projectedEnd: series[series.length - 1].balance,
       lowest, shortfallDate,
       totals: { income: Math.round(totalIn), expense: Math.round(totalOut) },
@@ -10998,34 +11007,74 @@ app.get('/api/cashflow/forecast', auth, async (req, res) => {
 // spend is for the rest of this calendar month, after bills and subscriptions
 // still to come (see lib/homeSummary.js). Read-only; nothing here moves money.
 // --------------------------
+// Round 12 Part A: THE safe-to-spend computation. Home (/api/home/summary) and the forecast
+// (/api/cashflow/forecast, which Plan and Cashflow read) both call this, so the figure, the per-day
+// allowance, the day count and the bills total can never differ between screens. The window is
+// today through the last day of the month, today counted, in Lagos time.
+async function computeSafeToSpend(user, query = {}, now = new Date()) {
+  const userId = user._id;
+  const today = lagosCalendarDate(now);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  // Irregular income (13.5): last 3 full calendar months' income, used only to
+  // decide whether this user's income is irregular and, if so, what to plan on.
+  // A window, not a hard cutoff, since months vary in length.
+  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
+  const [monthTxns, bills, subs, incomeHistory] = await Promise.all([
+    // Every row of this month a person would see on a list, not just income and
+    // expense: Money counts cash withdrawals and the other kinds too, and Home
+    // saying "4 transactions" against Money's "6" is the B3 bug. One query, one
+    // definition (lib/periodView.COUNTED_TYPES), both screens.
+    Transaction.find({ userId, date: { $gte: monthStart }, type: { $in: COUNTED_TYPES } })
+      .select('amount type category date cashAllocated').lean(),
+    RecurringBill.find({ userId, status: { $ne: 'paused' } }).lean(),
+    Subscription.find({ userId, status: 'active' }).lean(),
+    Transaction.find({ userId, type: 'income', date: { $gte: threeMonthsAgo, $lt: monthStart } })
+      .select('amount date').lean(),
+  ]);
+  const sum = (t) => monthTxns.filter((x) => x.type === t).reduce((s, x) => s + Math.abs(x.amount), 0);
+  // Group the 3-month window into calendar-month totals for lib/irregularIncome.
+  const monthTotals = new Map();
+  for (const t of incomeHistory) {
+    const key = new Date(t.date).toISOString().slice(0, 7);
+    monthTotals.set(key, (monthTotals.get(key) || 0) + Math.abs(t.amount));
+  }
+  const months = [...monthTotals.entries()].sort().map(([key, total]) => ({ key, total }));
+  const incomeIrregular = irregularIncomeLib.isIrregular(months, user.incomeProfile);
+  // ?incomeBasis=average|custom&customIncome=N - the one-tap switch off the
+  // default "lowest of 3" (13.5). Stateless: the client resends its choice.
+  const basisOverride = query.incomeBasis === 'custom' && Number(query.customIncome) > 0
+    ? Number(query.customIncome)
+    : query.incomeBasis === 'average' ? irregularIncomeLib.averageAmount(months) : null;
+  const planning = incomeIrregular ? irregularIncomeLib.planningAmount(months, basisOverride) : null;
+  // With no stated income at all AND irregular income with nothing to plan on
+  // (basis 'none'), fall through to the honest "no income set" null path -
+  // homeSummary already handles monthlyIncome <= 0 that way.
+  const effectiveMonthlyIncome = incomeIrregular && planning && planning.amount > 0
+    ? planning.amount
+    : (user.monthlyIncome || 0);
+  const last = null;
+  const summary = homeSummary({
+    now: today, monthlyIncome: effectiveMonthlyIncome,
+    monthIncome: sum('income'), monthExpense: sum('expense'),
+    bills, subs, monthTxnCount: 0, lastSyncAt: last,
+  });
+  return { summary, monthTxns, sum, incomeIrregular, planning, effectiveMonthlyIncome };
+}
+
 app.get('/api/home/summary', auth, async (req, res) => {
   try {
     const userId = req.user._id;
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const lagos = birthday.lagosParts(now);
     const budgetMonth = `${lagos.year}-${String(lagos.month).padStart(2, '0')}`;
-    // Irregular income (13.5): last 3 full calendar months' income, used only to
-    // decide whether this user's income is irregular and, if so, what to plan on.
-    // A window, not a hard cutoff, since months vary in length.
-    const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, 1);
-    const [monthTxns, bills, subs, last, unread, budgets, incomeHistory] = await Promise.all([
-      // Every row of this month a person would see on a list, not just income and
-      // expense: Money counts cash withdrawals and the other kinds too, and Home
-      // saying "4 transactions" against Money's "6" is the B3 bug. One query, one
-      // definition (lib/periodView.COUNTED_TYPES), both screens.
-      Transaction.find({ userId, date: { $gte: monthStart }, type: { $in: COUNTED_TYPES } })
-        .select('amount type category date cashAllocated').lean(),
-      RecurringBill.find({ userId, status: { $ne: 'paused' } }).lean(),
-      Subscription.find({ userId, status: 'active' }).lean(),
+    const [safe, last, unread, budgets] = await Promise.all([
+      computeSafeToSpend(req.user, req.query, now),
       Transaction.findOne({ userId }).sort({ createdAt: -1 }).select('createdAt').lean(),
       // Bell count and this month's budgets ride along, so Home needs one request, not three.
       Notification.countDocuments({ userId, read: false }),
       Budget.find({ userId, month: budgetMonth }).select('category amount month').lean(),
-      Transaction.find({ userId, type: 'income', date: { $gte: threeMonthsAgo, $lt: monthStart } })
-        .select('amount date').lean(),
     ]);
-    const sum = (t) => monthTxns.filter((x) => x.type === t).reduce((s, x) => s + Math.abs(x.amount), 0);
+    const { monthTxns, sum, incomeIrregular, planning } = safe;
     // The figures Money shows for the same period, worked out the same way (B2/B3).
     const period = monthRange(now);
     const figures = periodFigures(monthTxns, period);
@@ -11054,33 +11103,11 @@ app.get('/api/home/summary', auth, async (req, res) => {
       cashPeriod: period.label,
       overdue: pick('overdue_payments')?.count || 0,
     };
-    // Group the 3-month window into calendar-month totals for lib/irregularIncome.
-    const monthTotals = new Map();
-    for (const t of incomeHistory) {
-      const key = new Date(t.date).toISOString().slice(0, 7);
-      monthTotals.set(key, (monthTotals.get(key) || 0) + Math.abs(t.amount));
-    }
-    const months = [...monthTotals.entries()].sort().map(([key, total]) => ({ key, total }));
-    const incomeIrregular = irregularIncomeLib.isIrregular(months, req.user.incomeProfile);
-    // ?incomeBasis=average|custom&customIncome=N - the one-tap switch off the
-    // default "lowest of 3" (13.5). Stateless: the client resends its choice.
-    const basisOverride = req.query.incomeBasis === 'custom' && Number(req.query.customIncome) > 0
-      ? Number(req.query.customIncome)
-      : req.query.incomeBasis === 'average' ? irregularIncomeLib.averageAmount(months) : null;
-    const planning = incomeIrregular ? irregularIncomeLib.planningAmount(months, basisOverride) : null;
-    // With no stated income at all AND irregular income with nothing to plan on
-    // (basis 'none'), fall through to the honest "no income set" null path -
-    // homeSummary already handles monthlyIncome <= 0 that way.
-    const effectiveMonthlyIncome = incomeIrregular && planning && planning.amount > 0
-      ? planning.amount
-      : (req.user.monthlyIncome || 0);
     res.json({
       unread, budgets,
-      ...homeSummary({
-        now, monthlyIncome: effectiveMonthlyIncome,
-        monthIncome: sum('income'), monthExpense: sum('expense'),
-        bills, subs, monthTxnCount: figures.count, lastSyncAt: last?.createdAt || null,
-      }),
+      ...safe.summary,
+      monthTxnCount: figures.count,
+      lastSyncAt: last?.createdAt ? new Date(last.createdAt).toISOString() : null,
       incomeIrregular,
       planningBasis: planning?.basis || null,
       monthIncomeSoFar: incomeIrregular ? Math.round(sum('income')) : null,

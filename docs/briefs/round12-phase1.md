@@ -221,3 +221,21 @@ Not verified: this needs a new build on a device. Taking a screenshot on the sig
 - Week uses a fixed last 7 days, not Mon to Sun.
 - The Insights tab content was never opened on a device. tsc clean, `expo lint` 0 errors (12 old warnings, none in these files), contrast audit 414 passed, new tests pass, backend `npm test` 75/75. No screenshots in Dark, Light and Teal.
 - Copy check on the diff: no emoji, no em dash, no "Transfer" added.
+
+## Part F progress note (21 Nov 2026, mobile commit "Round 12 Part F", backend untouched)
+
+Nothing here has been seen on a device. Checks run: `npx tsc --noEmit` clean, `expo lint` 0 errors (10 old warnings, fewer than before), contrast audit 414 passed on Dark, Light and Teal, new tests `scripts/amount-fit.test.ts` (sizing, short form, whole naira, hide mask) and `scripts/layout-rules.test.ts` (thresholds, chip fade edges) pass, all other `scripts/*.test.ts` still pass.
+
+The ten rules:
+1. **Done.** `Amount.tsx` is always one line, shrinks to 60 percent, then short form (`₦6.63M`) with the full figure in an alert on tap (`src/lib/amountFit.ts`, tested to fit at widths 80 to 320 and font scale 1, 1.3, 2). Hide mode is unchanged: the mask is drawn the same way and short form shows only while peeking. This is the one place outside a chart where an amount may be short; it overrides the Round 10 rule and the exception is written at the top of `Amount.tsx` and `amountFit.ts`. Limit: the width estimate is a calibrated guess (Inter tabular digits), with the native shrink as a backstop; an amount nested inside a sentence cannot be measured and stays full.
+2. **Done.** `formatNaira` is whole naira by default; kobo only with `exact`, used on transaction detail, statements, the statement reconciliation text and the PDF exports.
+3. **Partly done.** New `Name` component (2 lines in lists, 1 in tiles, long press shows the full name) used in `TxnRow`, `MoneyRow`, the `ds` row and budget bar, `PersonChip`, People, Subscriptions, Insights (merchants, legend, share rows) and the income report sources. Not swept: other one-off name Text elements.
+4. **Mostly done.** New `Scroll` wrapper replaces `ScrollView` in 51 files and inside `Screen`: bottom padding is the system nav inset plus a gap on stack screens, and the + overhang plus a gap inside the tabs (the pill bar is in the layout, so it already stops the content). 20 bottom sheets now add the nav inset (`useSheetInset`); notifications list too. Not done: the `FlatList`s inside People and Accounts modals, and the avatar builder's sticky Save (Part G).
+5. **Done.** New `ChipRow` (16 dp start padding, fade on the edge with more) on Money filters, Cash categories and the Home recap circles. The Insights "y streak" cut was a centred non-wrapping row; it now wraps. Not changed: the cards strip on You (already padded).
+6. **Partly done.** At font scale 1.3 and up: Home tiles become 2 + 1, Insights income and expense, legend, share and merchant rows put the amount below its label, the income report KPIs stack. Other screens not swept.
+7. **Done.** Income report shows one card per month under 380 dp or at 1.3 and up.
+8. **Done for the two shared charts.** `LineChart` draws min, max and x labels inside, and `LineChart` and `DonutChart` cap at 40 percent of the screen height (sparklines stay bare). The outside month row on Net trend is gone. `PlanForecastChart` is 70 tall already and was left alone.
+9. **Done.** `maxFontSizeMultiplier` 1.3 only on the pill tab labels and the PIN pad keys; nothing else is capped.
+10. **Written, never run.** `scripts/screen-matrix.mjs` (`npm run matrix`, `npm run matrix:dry`): 3 widths x 3 font scales x 23 screens, adb based, optional `--seed` for a dev test account with the long name and 999,999,999.99, restores the device settings after. This environment has no adb and no Android SDK, so only `--dry-run` was run. **No screenshots exist.** First real run needs an emulator or phone with a dev build signed in as a test account; some routes (recap, avatar) may need a param or a settle time that only a real run shows.
+
+Also: 34 standalone `useMoney` text amounts became `Amount` (of the roughly 118 call sites in the Part B inventory); the rest are still masked but cannot peek and have no fit logic. That sweep is the main thing left for Part F.

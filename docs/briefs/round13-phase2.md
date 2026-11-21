@@ -123,3 +123,36 @@ Sign-in with code, PIN and 2FA (J1 to J6), loans and debts (L1 to L18), full con
 - **Server push cannot be masked today.** Round 12 Part B found the server builds notification text without knowing the user's hide setting, so "no amounts on the lock screen when hide mode is on" needs that gap closed first: either the setting reaches the server or amounts stay out of push text.
 - **Nothing from Rounds 11 or 12 has run on a device.** No part has device screenshots, and Round 12's screen-matrix script has never been executed.
 - **Sharing earns no XP** because the server never records a share, which Part G's invite-code counting will have to deal with anyway.
+
+## Part A progress note (21 Nov 2026)
+
+Built in the mobile repo, one commit. Design canvas "Loader with content" board read and followed (avatar, greeting, streak chip, one rotating card, progress line, background texture applied as on other screens).
+
+**What was built**
+- Cached Home, per account: `src/lib/homeCacheCore.ts` (pure, tested) and `homeCache.ts` (MMKV). Key is `home-v2:<userId>` and the record also carries the owner id, so a record is refused for anyone else. Read is synchronous, so the first frame already has it. The transaction list now also hydrates synchronously (`txnStore.hydrateSync`), so cached Home does not flash a skeleton or the empty first-run state.
+- Loader with content: `src/components/LoaderContent.tsx`, `src/lib/loaderView.ts` (pure), `src/lib/loaderTips.ts` (32 tips, stable ids, plain strings, tested for length, emoji, em dash and naira amounts). It shows only when Home has no cached summary and the list is still loading. No delay is added anywhere.
+- Moments: birthday (only when saved), payday (needs `salaryToday`), streak milestone (7, 30, 60, 100, 365), last day of month. Same layout, different accent and art.
+- Rotating card: money tip, a count-only teaser ("N transactions need a quick look") and the current announcement title. The seed advances on the device each time the loader shows.
+
+**How staleness is shown** (`FreshnessBar`, `freshness()`)
+- Cached Home always carries a thin bar. While the refresh is in flight: sweeping bar and "Updating. Showing numbers from 3 hours ago." Reduce motion: still bar, same words.
+- If the refresh fails: a warning-surface line, "Couldn't update. These numbers are from 2 days ago.", with a 44 px Try again.
+- A cache from a previous calendar month is not drawn at all (safe to spend and bills due would be wrong), and a record dated in the future is ignored. Both fall through to the loader.
+
+**Per account and sign-out**
+- Per-account key plus owner check, tested (`scripts/home-cache.test.ts`).
+- Sign-out (also the 401 handler) now calls `clearAllCache()` and `resetTxnStore()`. This also closes an existing gap: the old `home-v1` key and the transaction list cache were one blob for whoever was signed in and were never cleared. `home-v1` is removed on first run.
+
+**Hide mode**: the loader draws no amounts. Cached Home draws through the same `Amount.tsx` and `useMoney()` path, and `ThemeProvider` renders nothing until the saved hide setting has loaded, so the first frame of cached Home is already masked. Not checked on a device.
+
+**Checks**: `npx tsc --noEmit` clean; `expo lint` 0 errors (11 old warnings, none in these files); contrast audit 444 passed on Dark, Light and Teal (11 new rows per theme for the loader and freshness bar); `home-cache.test.ts` 18 passed; `loader-view.test.ts` 119 passed.
+
+**Cold start**: not measured and no number claimed. I cannot run a release build from here. What the change does to the path: one synchronous MMKV read of one record plus the existing list cache at Home mount (both already in memory-mapped storage), no new network call before first paint, no timers, and the loader is a stand-in for waiting that was already happening. The intro splash still plays on first launch only. Cold start with and without cache must still be measured on a release build (brief's "when you finish" list).
+
+**Not done / differs from the board**
+- "Long sync" loader: there is no server or store signal for a bank sync in progress, so the loader appears only when there is no cache. Cached Home with a slow refresh stays on the Updating bar. A sync signal would be needed to do more.
+- Progress line is indeterminate, because there is no honest percentage. The board shows a filled 64 percent bar.
+- "Updating from N banks" uses the detected accounts count once known, otherwise "Getting your money ready". On a true first open the count is not yet known.
+- Payday moment needs `salaryToday`; Home does not compute it before the list loads, so on the loader it is off (the birthday, milestone and month-end moments work). Wire it when Part F or a cached transactions read allows.
+- Screenshots on a real phone in all three themes: not done (nothing here has run on a device).
+- Diff searched for emoji, the em dash character and "Transfer" in the new copy: none (em dash check is in the tests; "Transfer" appears nowhere in new files).

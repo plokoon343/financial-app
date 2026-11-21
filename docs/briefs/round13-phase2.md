@@ -155,4 +155,4 @@ Built in the mobile repo, one commit. Design canvas "Loader with content" board 
 - "Updating from N banks" uses the detected accounts count once known, otherwise "Getting your money ready". On a true first open the count is not yet known.
 - Payday moment needs `salaryToday`; Home does not compute it before the list loads, so on the loader it is off (the birthday, milestone and month-end moments work). Wire it when Part F or a cached transactions read allows.
 - Screenshots on a real phone in all three themes: not done (nothing here has run on a device).
-- Diff searched for emoji, the em dash character and "Transfer" in the new copy: none (em dash check is in the tests; "Transfer" appears nowhere in new files).
+- Diff searched for emoji, the em dash character and "Transfer" in the new copy: none (em dash check is in the tests; the word Transfer appears nowhere in new files (one tip said it; reworded)).

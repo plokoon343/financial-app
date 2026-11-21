@@ -1,0 +1,119 @@
+# Round 12: Improvements, phase 1 (21 Nov 2026)
+
+Owner: Plo. Repo: finpilot-mobile (backend fixes in financial-app where named). Model: Sonnet. Work part by part, one commit per part, in the order below.
+
+## Source of truth
+
+- Design canvas: Automonie UI Direction, new row "Improvements round, 21 Nov": Home v2, Insights tab, Loan detected, Sign in (PIN), Loader with content, Avatar builder v2. Only Home v2 and Insights tab are in this round; the other four are later phases.
+- Idea bank: Automonie Improvements Idea Bank. Codes in this brief (I0, O1, J11...) refer to it.
+- Read both with the Artifact tool, not a web fetch. If a board and this brief disagree, the board wins on look, this brief wins on behaviour. If either clashes with something deliberate in the code, stop and list it before changing it.
+
+## Texture
+
+The new boards were drawn without the app's usual background texture. Apply the existing texture exactly as it is used on current screens (same asset, opacity and placement rules). Do not create a new one.
+
+## Rules for every part
+
+All Round 11 rules still hold: Naija English, no emoji, no em dashes in UI copy, never "Transfer" in row titles, every screen follows the active theme (Dark, Light, Teal), touch targets at least 44 px, contrast at least 4.5:1, still versions when reduce motion is on, no naira amounts on share cards, trust copy true in code, no new security claims.
+
+New for this round:
+
+- Screenshots are allowed by default on every screen, including sign-in and PIN screens. Only the "Block screenshots" setting turns blocking on, app-wide.
+- Every amount goes through `Amount.tsx`. No raw formatted naira strings in screens.
+
+## Part A: One source of truth for numbers (J11, audit rows 3 and 11)
+
+The owner's phone shows Home safe to spend 258,326 naira (25,850 a day for 10 days) while Plan shows 227,326 (25,250 a day for 9 days). Home says "Bills this week: None due" while Plan lists Netflix renewing today and Spotify on 26 Nov.
+
+1. Find every place safe to spend, per-day allowance, days left and bills due are calculated (mobile and API). List them in the commit message.
+2. Replace them with one server function (or one shared mobile selector fed by one endpoint) used by Home, Plan, notifications and widgets.
+3. Days left: count today, consistently. Write a test for 21 Nov to 30 Nov.
+4. "Bills this week" uses the same bills query as Plan's "Coming up", for the 7 days from today.
+5. Plan's "Light" row shows a SEP 22 date badge but says "usually due today". The badge must show the next due date.
+6. Home refreshes on open; "Updated 3 hours ago" should be rare.
+
+Check: Home and Plan show identical figures on all three themes.
+
+## Part B: Hide mode hides everything
+
+With hide on, the Home hero and "Spent today" still show inside highlight boxes. Hide must mask every amount on every screen: hero, tiles, lists, Insights, Plan, reports, notifications on the lock screen. Tap and hold an amount to peek, release to hide again. Put the masking inside `Amount.tsx` so no screen can miss it.
+
+## Part C: Screenshots allowed everywhere (J7)
+
+Remove the secure flag (FLAG_SECURE or the expo screen-capture prevention) from sign-in and every other screen. Keep the "Block screenshots" switch in Settings; when on, it blocks app-wide. Test: take a screenshot on the sign-in screen with the switch off.
+
+## Part D: Structure (I0, Home v2 board)
+
+- Tab bar becomes Home, Money, +, Insights, Plan. Update `PillTabBar` from Round 11.
+- You is no longer a tab. The avatar at top-left of each tab's header opens You as a full screen with a back button. Settings stays under the gear inside You.
+- Small dot or count on the avatar when there are new badges or cards.
+- Deep links and notifications that pointed to the You tab must still land on You.
+- Insights is a tab and its own stack. Keep the streak chip on You as a second way in.
+- Home gets one insight card under the tiles (board: "INSIGHT, 1 OF 3"), tapping opens that insight in the Insights tab. Use existing insight data; if none exists, hide the card.
+- Recap circles get clear labels: "Yesterday recap", "Last week", month name, "Badges".
+
+## Part E: Insights tab cleanup (I13 to I15, I16, I17, Insights tab board)
+
+- Period switcher: Week, Month, 3 months. Month arrows stay.
+- "What changed" at the top: up to three largest changes versus the previous period, each tappable. Use existing insight data.
+- When "Other" is above 10% of spending: a card "X% is still Other. Sort N transactions" that opens Quick look filtered to those rows.
+- "People you send to" shows people only. Banks (FLUMFB, ACCESS), the user's own accounts and merchants (Chowdeck) are excluded. Names in title case, never ALL CAPS. This touches counterparty classification, which Round 11 put in the bug track: do it there and say so.
+- Merchants get their own card using LogoTile.
+- Ask Automonie, Cashflow forecast and Smart categorise leave Insights. Move them: Ask to the + sheet and Plan, Cashflow forecast to Plan, Smart categorise to Settings. Drop the purple styling.
+- Every insight card ends with "Based on N transactions, updated X ago".
+- Insights page Pidgin: the personality quote is Naija English; Pidgin only as an optional caption.
+- One Share button on the personality card, opening the existing share flow with a format choice. Remove the second "Share as a story" link.
+
+## Part F: Nothing overfills (O1 to O11)
+
+1. `Amount.tsx`: never breaks a figure across lines. Shrinks to a minimum size, then shows short form (6.63M) with the full figure on tap.
+2. Whole naira everywhere except transaction detail and statement views.
+3. Names: two lines then ellipsis in lists, one line in tiles, full name on tap or long press. Example from the owner's phone: "Google Pla..." must be readable.
+4. Safe area: every scroll view gets bottom padding of tab bar height plus FAB overhang plus the system nav inset. Sheets and the avatar builder keep buttons above the Android nav bar. On the owner's phone, Recaps, Quick look, the Net trend chart, the + sheet footer and the avatar builder's Background row all sit under a bar today.
+5. Horizontal chip rows: 16 dp start padding, fade on the edge that has more, no chip cut at the start (Insights top row shows "y streak").
+6. At font scale 1.3 and above, amount moves below its label and three-tile rows become a 2 + 1 grid.
+7. Income report table becomes one card per month below 380 dp width or at large text.
+8. Charts: axis labels inside the chart, min and max labels, max 40% of screen height.
+9. Cap font scale at 1.3 only for tab labels and the PIN pad.
+10. Add a dev-only screen-matrix script: every main screen at 320, 360 and 412 dp width and font scale 1.0, 1.3, 2.0, with a long test name ("Oluwadamilare Adebayo-Ogunleye Enterprises") and a 999,999,999.99 amount. Attach the screenshots to this round's report.
+
+Do Insights first, then the rest of the app.
+
+## Part G: Small fixes from the screenshot audit
+
+- Income report: one name everywhere, "Income report" (it is "Financial report" on the report screen). Average only over months that have tracked data (June shows zero). Explain "Irregular" in one line. Flag in the report if September's 6.6M includes transfers between the owner's own accounts; do not change dedupe logic here, put it on the bug track.
+- Merchant names: "Google Play Anthropic" style raw strings get a clean display name and LogoTile.
+- The + sheet: group as Quick add (Paste a bank alert, Add manually, Log cash, Speak a transaction) and Import (Upload a statement, Scan a receipt). Ask about your money becomes its own row at the bottom.
+- Avatar builder: sticky Save button above the nav bar; top-right empty circle removed or made the shuffle button (board: Avatar builder v2 shows the target, but only these two fixes are in this round).
+- You stats: hide "0 Sorted" and "0 Goals hit"; show "Sort your first" and "Set your first goal" instead (J12).
+- Badges close to unlocking show progress, for example the 7 days badge shows "1 day to go" at a 6 day streak (J13).
+
+## Part H: Shareables (S1, S4, S5)
+
+1. List every share entry point and what it sends today (image, link or text). Put the list in the report.
+2. Convert every text-only share to an image card using the Round 11 share card layout. No amounts.
+3. Card copy comes from one reviewed strings file. Fix the Ajo Loyalist body text ("stash savings and immediately on payday" is broken). One spelling: "Ajo", not "AJO".
+4. Hero stat per archetype must say something about the person. "28% Other" is never allowed; if no good stat exists, show days tracked only.
+5. The Ajo card art shows dollar notes in the jar; swap for plain notes with no currency or figures.
+
+## Not in this round
+
+Sign-in with code, PIN and 2FA (J1 to J6), loader with content (J8 to J10), loans and debts (L1 to L18), avatar moods and fuller builder (A1 to A13), team admin and announcements (T1 to T6), insight calendar and payday moments (I8 to I11). Do not start these.
+
+## When you finish each part
+
+- Screenshots of changed screens in Dark, Light and Teal on a real Android phone, with the texture applied.
+- Part F: the screen-matrix screenshots.
+- A short list of anything that could not match the board, and why.
+- Confirm no copy rule was broken: search the diff for emoji, the em dash character and "Transfer".
+
+## Round 11 status when this was filed (21 Nov 2026)
+
+Every part A to K is built, committed and pushed, and the level and XP engine with it. What is NOT done, and why, so Round 12 does not assume otherwise:
+
+- **No part was ever seen on a device by the sessions that built it.** Every session lacked a test account, so there are no screenshots in Dark, Light and Teal for any part, and no reduce-motion checks. The owner's build `455f8ec5` is the first look, and this brief is largely the result of it.
+- **Part B's acceptance test is unproven**: switch theme, kill, reopen, no frame in the wrong theme. It needs a device.
+- **Part J is dormant by the owner's decision**: `LOGO_DEV_SECRET_KEY` is unset, so `LogoTile` falls back to glyph avatars. Logo.dev's free tier requires a public attribution credit. The service, negative cache and pinned override list are built and work without a provider.
+- **Part K left the phone mockups alone** because the redesigned screens had never been run, so there was nothing real to screenshot. Its other two tasks shipped and the site is live.
+- **The XP backfill has never been run**, so every user is at zero. Sharing a card earns no XP because the server never records a share.
+- **Insights had no reachable door** on build `455f8ec5`; two were added on 21 Nov (`7dd22a0`) as a patch. Part D of this round replaces that patch with the real structure.

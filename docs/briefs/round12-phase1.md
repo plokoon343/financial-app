@@ -38,6 +38,27 @@ Check: Home and Plan show identical figures on all three themes.
 
 With hide on, the Home hero and "Spent today" still show inside highlight boxes. Hide must mask every amount on every screen: hero, tiles, lists, Insights, Plan, reports, notifications on the lock screen. Tap and hold an amount to peek, release to hide again. Put the masking inside `Amount.tsx` so no screen can miss it.
 
+**Part B progress note (21 Nov, mobile commit, backend untouched).**
+
+Why it leaked: `Amount` hid with a 30 percent `BlurView` over the real digits, which is the highlight box the owner saw. Now `Amount` draws a plain mask (`₦•••••`, no digits, no length hint) from `src/lib/hideAmounts.ts`. Peek is press and hold (250 ms) to show, release to hide, 3 s ceiling. No animation, so it is identical under reduce motion. Accessibility label is "Amount hidden. Press and hold to show it." and the figure is read only while peeking. `useMoney()` uses the same mask function. Test: `npx tsx scripts/hide-amounts.test.ts` (34 checks, no digits in text or label when hidden).
+
+What was not going through `Amount` (inventory for Part F):
+- `useMoney()` / `money(...)` text in about 118 call sites across 40-odd screens (budget, grow, index, insights, cash, cashflow, owed-to-me, subscriptions, bills, pay-bill, income-report, and others). These ARE masked (same mask), but they cannot peek and are not `Amount`. Converting the standalone ones to `Amount` is Part F; amounts inside sentences stay on `useMoney`.
+- `formatNaira` used directly: `exportPdf.ts` (exported file, see below), `motionPrimitives.tsx` RollingNumber (falls back to `Amount` when hidden; its spoken label only exists when visible), `theme.tsx` (the hook).
+- Fixed: `ruleLabel` in `actionCards.ts` built a raw `toLocaleString` naira string with no mask (a leak on the action-card rule checkbox); it now takes `money` and `actions.tsx` passes it. `fillTemplate`'s unmasked default is still there for callers that pass no formatter. `electricityLine` in `planView.ts` hard-coded a naira string (no caller today); it now takes a formatter.
+- Hard-coded copy amounts that are not user money: Plus price on `profile.tsx`, the 77k corper preset on `budget.tsx`, `setup.tsx` input symbol, `SmsPrePermission` sample. Left as they are.
+
+Notifications:
+- On the phone: the in-app toast for a received push, and `notifyAttention` (the local "needs attention" notifications), now run through `maskAmountsInText` when hide is on. The setting is read from storage (`src/lib/hideSetting.ts`) because that code runs outside React. The three daily reminders have fixed text with no amounts.
+- Server: NOT done. `sendExpoPush` in `backend/server.js` builds titles and bodies (new transactions, nudges, weekly insight, journey) with amounts in them, and the server does not know the hide setting, which lives only in the phone's AsyncStorage (`finpilot_hide_balance`). I did not invent a sync. A push that arrives while the app is closed shows the amount on the lock screen regardless of hide.
+
+What hide still cannot reach:
+1. Server pushes shown by the OS while the app is closed or backgrounded (above). Fix needs a decision: sync a `hideAmounts` flag to the user record and have the server send amount-free bodies, or send data-only pushes and build the text on the phone. Do not write UI copy that says hide covers the lock screen until that is done.
+2. PDF exports (transactions, income report) keep real figures on purpose, because the file is the thing the user asked for.
+3. Text in the Android task switcher, screenshots and screen recordings are untouched by hide (Block screenshots is the separate switch).
+4. Bare numbers with no naira sign in free text are not masked by `maskAmountsInText`.
+5. Not seen on a device: verified by test, tsc and lint only.
+
 ## Part C: Screenshots allowed everywhere (J7)
 
 Remove the secure flag (FLAG_SECURE or the expo screen-capture prevention) from sign-in and every other screen. Keep the "Block screenshots" switch in Settings; when on, it blocks app-wide. Test: take a screenshot on the sign-in screen with the switch off.

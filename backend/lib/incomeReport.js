@@ -7,6 +7,8 @@
 // Framing note: this is a summary GENERATED FROM the user's own data, NOT a bank
 // statement or a certified document. renderReportHTML() states this explicitly.
 
+const { mentionsSelf } = require('./internalTransfers');
+
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 const monthKey = (d) => { try { return new Date(d).toISOString().slice(0, 7); } catch { return ''; } };
@@ -49,6 +51,22 @@ function stabilityLabel(cv, activeMonths) {
   if (cv < 0.6) return 'Moderately variable';
   return 'Irregular';
 }
+// One line on what the label means, shown under the stability figure.
+const STABILITY_NOTE = {
+  'Very stable': 'Your income is about the same every month.',
+  'Stable': 'Your income moves a little from month to month.',
+  'Moderately variable': 'Your income moves quite a bit from month to month.',
+  'Irregular': 'Irregular means your income swings a lot from month to month, so one month is not a good guide to the next.',
+  'Insufficient history': 'Not enough months of income yet to judge how steady it is.',
+};
+
+// Credits that are probably the holder moving money between their own accounts but were
+// not paired by the internal-transfer detector (the other account may never have been
+// imported). Narration names the holder, or says "own account" / "myself".
+const OWN_WORDS = /(own account|my account|myself|self transfer|to self|from self|own acct)/i;
+function looksOwn(desc, userName) {
+  return OWN_WORDS.test(desc || '') || mentionsSelf(desc, userName);
+}
 function topN(map, n) {
   return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([label, amount]) => ({ label, amount: round2(amount) }));
 }
@@ -66,6 +84,7 @@ function buildSummary(txns = [], opts = {}) {
   const set = new Set(monthsList);
 
   const byMonth = new Map(monthsList.map((m) => [m, { month: m, label: monthLabel(m), income: 0, expense: 0, net: 0 }]));
+  const ownByMonth = new Map();
   let totalIncome = 0, totalExpense = 0, incomeCount = 0, largestIncome = 0;
   const incomeBySource = new Map(), expenseByCat = new Map();
 
@@ -73,10 +92,15 @@ function buildSummary(txns = [], opts = {}) {
     if (t.type !== 'income' && t.type !== 'expense') continue; // excludes transfers/excluded kinds
     const m = monthKey(t.date);
     if (!set.has(m)) continue;
+    if (t.internal) continue; // flagged as the holder's own move
     const amt = Math.abs(Number(t.amount)) || 0;
     const row = byMonth.get(m);
     if (t.type === 'income') {
       row.income += amt; totalIncome += amt; incomeCount++;
+      if (looksOwn(t.description, opts.userName)) {
+        const o = ownByMonth.get(m) || { count: 0, amount: 0 };
+        o.count++; o.amount += amt; ownByMonth.set(m, o);
+      }
       if (amt > largestIncome) largestIncome = amt;
       const k = prettySource(t.description);
       incomeBySource.set(k, (incomeBySource.get(k) || 0) + amt);
@@ -94,6 +118,12 @@ function buildSummary(txns = [], opts = {}) {
   });
   const incomeSeries = monthly.map((r) => r.income);
   const activeMonths = incomeSeries.filter((x) => x > 0).length;
+  // A month counts as tracked if the user recorded anything in it (income or spending).
+  // Months with nothing at all (the app was not in use yet) must not drag the average down.
+  const trackedMonths = monthly.filter((r) => r.income > 0 || r.expense > 0).length;
+  const possibleOwnTransfers = [...ownByMonth.entries()].map(([m, o]) => ({
+    month: m, label: monthLabel(m), count: o.count, amount: round2(o.amount),
+  }));
   const cv = coefVar(incomeSeries);
 
   return {
@@ -102,13 +132,19 @@ function buildSummary(txns = [], opts = {}) {
     period: { start: monthsList[0], end: monthsList[monthsList.length - 1], months, startLabel: monthLabel(monthsList[0]), endLabel: monthLabel(monthsList[monthsList.length - 1]) },
     monthly,
     totals: { income: round2(totalIncome), expense: round2(totalExpense), net: round2(totalIncome - totalExpense) },
-    avgMonthlyIncome: round2(totalIncome / months),
+    avgMonthlyIncome: round2(trackedMonths ? totalIncome / trackedMonths : 0),
+    trackedMonths,
     avgActiveMonthlyIncome: round2(activeMonths ? totalIncome / activeMonths : 0),
     medianMonthlyIncome: round2(median(incomeSeries)),
     largestIncome: round2(largestIncome),
     incomeCount,
     monthsWithIncome: activeMonths,
-    stability: { cv: cv == null ? null : round2(cv), label: stabilityLabel(cv, activeMonths) },
+    stability: (() => { const label = stabilityLabel(cv, activeMonths); return { cv: cv == null ? null : round2(cv), label, note: STABILITY_NOTE[label] || '' }; })(),
+    possibleOwnTransfers: {
+      count: possibleOwnTransfers.reduce((a, x) => a + x.count, 0),
+      amount: round2(possibleOwnTransfers.reduce((a, x) => a + x.amount, 0)),
+      months: possibleOwnTransfers,
+    },
     topIncomeSources: topN(incomeBySource, 5),
     expenseBreakdown: topN(expenseByCat, 8),
     walletBalance: opts.walletBalance != null ? round2(opts.walletBalance) : null,
@@ -133,7 +169,7 @@ function renderReportHTML(s, { brand = 'Automonie' } = {}) {
       <span class="bar-val">${naira(e.amount)}</span></div>`).join('') || '<p class="muted">No expenses recorded.</p>';
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Financial Summary: ${esc(s.userName || 'Report')}</title>
+<title>Income report: ${esc(s.userName || 'Report')}</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #10221c; margin: 0; padding: 32px; background: #fff; font-size: 13px; line-height: 1.5; }
@@ -158,6 +194,7 @@ function renderReportHTML(s, { brand = 'Automonie' } = {}) {
   .pos { color: #0e8a6a; } .neg { color: #c0392b; }
   tr.total td { font-weight: 800; border-top: 2px solid #cdddd7; border-bottom: none; }
   .muted { color: #8a9a94; }
+  .warn { background: #fff4e5; border: 1px solid #f0c27a; border-radius: 8px; padding: 8px 10px; color: #7a4a00; }
   .bar-row { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
   .bar-label { width: 130px; font-size: 12px; }
   .bar-track { flex: 1; height: 10px; background: #eef3f1; border-radius: 6px; overflow: hidden; }
@@ -167,18 +204,20 @@ function renderReportHTML(s, { brand = 'Automonie' } = {}) {
   @media print { body { padding: 0; } .wrap { max-width: none; } }
 </style></head><body><div class="wrap">
   <div class="head">
-    <div><div class="brand">${esc(brand)}</div><div class="doctype">Financial Summary Report</div></div>
+    <div><div class="brand">${esc(brand)}</div><div class="doctype">Income report</div></div>
     <div class="right">Generated ${esc(gen)}<br>Period: ${esc(s.period.startLabel)} – ${esc(s.period.endLabel)} (${s.period.months} months)</div>
   </div>
 
-  <h1>Income &amp; Financial Summary</h1>
+  <h1>Income report</h1>
   <div class="subject">Prepared for <b>${esc(s.userName || 'Account holder')}</b>, from their own recorded transactions.</div>
 
   <div class="kpis">
-    <div class="kpi"><div class="l">Avg. monthly income</div><div class="v big">${naira(s.avgMonthlyIncome)}</div></div>
+    <div class="kpi"><div class="l">Avg. monthly income (${s.trackedMonths} tracked ${s.trackedMonths === 1 ? 'month' : 'months'})</div><div class="v big">${naira(s.avgMonthlyIncome)}</div></div>
     <div class="kpi"><div class="l">Total income (period)</div><div class="v">${naira(s.totals.income)}</div></div>
     <div class="kpi"><div class="l">Income stability</div><div class="v">${esc(s.stability.label)}</div></div>
   </div>
+  <p class="muted">${esc(s.stability.note)}</p>
+  ${s.possibleOwnTransfers.count ? `<p class="warn"><b>Check before you share this.</b> ${s.possibleOwnTransfers.count} credit${s.possibleOwnTransfers.count === 1 ? '' : 's'} totalling ${naira(s.possibleOwnTransfers.amount)} ${s.possibleOwnTransfers.count === 1 ? 'looks' : 'look'} like money moved between the holder's own accounts (${esc(s.possibleOwnTransfers.months.map((m) => m.label + ': ' + naira(m.amount)).join('; '))}) and ${s.possibleOwnTransfers.count === 1 ? 'is' : 'are'} counted as income here.</p>` : ''}
 
   <h2>Monthly breakdown</h2>
   <table>
@@ -208,7 +247,7 @@ function renderReportHTML(s, { brand = 'Automonie' } = {}) {
   ${expenseBars}
 
   <div class="foot">
-    This report was generated by ${esc(brand)} from transaction data recorded in the account holder's own profile. It is a summary for the holder's personal use and is <b>not a bank statement, an audited account, or a certified financial document</b>. Figures reflect the transactions available at the time of generation and exclude transfers between the holder's own accounts.
+    This report was generated by ${esc(brand)} from transaction data recorded in the account holder's own profile. It is a summary for the holder's personal use and is <b>not a bank statement, an audited account, or a certified financial document</b>. Figures reflect the transactions available at the time of generation and exclude transfers between the holder's own accounts that the app has matched. A transfer from an account that was never added cannot be matched, so check any warning above.
   </div>
 </div></body></html>`;
 }

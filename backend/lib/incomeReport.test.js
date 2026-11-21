@@ -46,7 +46,7 @@ check('prettySource strips refs', prettySource('NIP TRF FROM JOHN 12345').toLowe
 
 // HTML render
 const html = renderReportHTML(s);
-check('html is a full doc', html.startsWith('<!doctype html>') && html.includes('Financial Summary Report'));
+check('html is a full doc', html.startsWith('<!doctype html>') && html.includes('Income report'));
 check('html shows subject name', html.includes('Ada Obi'));
 check('html has disclaimer', html.toLowerCase().includes('not a bank statement'));
 check('html escapes user name', renderReportHTML(buildSummary([], { months: 3, userName: '<script>x</script>', now: NOW })).includes('&lt;script&gt;'));

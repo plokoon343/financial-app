@@ -12493,7 +12493,7 @@ app.get('/api/reports/income-summary', auth, async (req, res) => {
   try {
     const months = Math.max(1, Math.min(24, parseInt(req.query.months, 10) || 6));
     const [txns, user] = await Promise.all([
-      Transaction.find({ userId: req.user._id }).select('type amount date description category').lean(),
+      Transaction.find({ userId: req.user._id }).select('type amount date description category internal').lean(),
       User.findById(req.user._id).select('name').lean(),
     ]);
     const summary = buildIncomeSummary(txns, {

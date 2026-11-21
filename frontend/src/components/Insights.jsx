@@ -3,6 +3,7 @@ import axios from 'axios';
 import { API_URL } from '../config';
 import { fmtNaira } from '../utils/format';
 import { prettyMerchant, computeArchetype, buildVoiceLines, getStreak, getStreakInfo, recordCheckin, seasonFor, betterThanLastMonth } from '../lib/insights';
+import { shareCardImage, archetypeCard, voiceCard } from '../lib/shareCard';
 import ProPaywall from './ProPaywall';
 import { verifyPendingPro } from '../lib/pro';
 import AccountSwitcher from './AccountSwitcher';
@@ -318,7 +319,7 @@ export default function Insights({ transactions: allTransactions = [] }) {
                 <span key={i} style={{ width: i === voiceIdx ? 18 : 6, height: 6, borderRadius: 3, background: i === voiceIdx ? 'var(--accent-primary)' : 'var(--text-faint)', transition: 'width .2s' }} />
               ))}
             </div>
-            <button onClick={(e) => { e.stopPropagation(); shareText(`${voiceLines[voiceIdx].text}\n\n- my Automonie read`, e.currentTarget); }} style={shareBtn}>
+            <button onClick={(e) => { e.stopPropagation(); shareCardBtn(voiceCard(voiceLines[voiceIdx].text, '#139DA0', monthLabel(month)), e.currentTarget); }} style={shareBtn}>
               <i className="fas fa-arrow-up-from-bracket" style={{ fontSize: 16 }} aria-hidden="true"></i> Share
             </button>
           </div>
@@ -340,7 +341,7 @@ export default function Insights({ transactions: allTransactions = [] }) {
           </div>
           <div style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.5, marginTop: 12 }}>{archetype.archetype.blurb}</div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <button onClick={(e) => shareText(`My Automonie money archetype this month: ${archetype.archetype.name} - ${archetype.archetype.tagline}`, e.currentTarget)} style={shareBtn}>
+            <button onClick={(e) => shareCardBtn(archetypeCard(archetype.archetype.key, archetype.archetype.color, archetype.signals, new Set(inMonth.map((t) => t.date)).size, monthLabel(month)), e.currentTarget)} style={shareBtn}>
               <i className="fas fa-arrow-up-from-bracket" style={{ fontSize: 16 }} aria-hidden="true"></i> Share
             </button>
           </div>
@@ -412,14 +413,14 @@ const shareBtn = { display: 'inline-flex', alignItems: 'center', gap: 6, backgro
 
 const toneColor = (tone) => ({ roast: '#f97316', praise: '#10b981', nudge: '#eab308', observe: 'var(--text-secondary)' }[tone] || 'var(--text-secondary)');
 
-// Share on mobile web (native sheet) or copy to clipboard on desktop, with a
-// brief "Copied!" confirmation on the button.
-function shareText(text, btnEl) {
-  if (navigator.share) { navigator.share({ text }).catch(() => {}); return; }
-  try {
-    navigator.clipboard.writeText(text);
-    if (btnEl) { const prev = btnEl.textContent; btnEl.textContent = 'Copied!'; setTimeout(() => { btnEl.textContent = prev; }, 1500); }
-  } catch { /* ignore */ }
+// Share a card as an IMAGE (native sheet on phones, a download on desktop). Never text. A voice line
+// that quotes an amount has no card (voiceCard gives null), so nothing is sent.
+async function shareCardBtn(card, btnEl) {
+  if (!card) { if (btnEl) { const prev = btnEl.textContent; btnEl.textContent = 'This one has an amount, so it stays here'; setTimeout(() => { btnEl.textContent = prev; }, 2200); } return; }
+  const prev = btnEl ? btnEl.textContent : '';
+  if (btnEl) btnEl.textContent = 'Making your card...';
+  const r = await shareCardImage(card, 'automonie-card.png');
+  if (btnEl) { btnEl.textContent = r === 'saved' ? 'Card saved' : r === 'failed' ? 'Could not make your card' : prev; setTimeout(() => { btnEl.textContent = prev; }, 2200); }
 }
 
 function Bar({ label, value, max, color }) {

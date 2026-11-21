@@ -254,3 +254,38 @@ Also: the standalone `useMoney` amounts are now `Amount` (about 45 sites in two 
 **For the bug track (not changed here):** pair detection leaves one-sided self-transfers as income when the other account was never imported; consider asking the user at import time or surfacing unmatched "own name" credits in Action Center.
 
 Checks: `npx tsc --noEmit` clean, `expo lint` 0 errors (no warnings in touched files), contrast audit 414 passed on all three themes, backend `npm test` 75 of 75 files. `audit:touch` lists only pre-existing files, none of mine.
+
+## Part H progress note (21 Nov 2026)
+
+Nothing here has been seen on a device. Checks run: mobile `npx tsc --noEmit` clean, `expo lint` 0 errors (11 old warnings, none in touched files), contrast audit 414 passed, new `scripts/share-card-copy.test.ts` passes (no card string, hero or whole spec contains a naira amount; no emoji or em dash; "Ajo" only; "28% Other" never a hero). Web: eslint clean on the touched files.
+
+**Share inventory (step 1), and what each sends now.**
+
+| Entry point | Sent before | Sends now |
+|---|---|---|
+| Mobile Insights, personality Share (square or story) | image, text fallback | image card, no text fallback |
+| Mobile Insights, voice ("Automonie read") share icon | **text** | image card; icon hidden when the line quotes an amount |
+| Mobile Recap (day, week, month, year), Share my recap and story link | image for month only; **text** for day, week, year and on any failure | image card for every window (personality art for month, dominant personality for year, plain recap card for day and week) |
+| Mobile Wrapped, Share my Wrapped | **text** | image card (dominant personality, else a plain year card) |
+| Mobile birthday moment, Get your birthday card | image, text fallback | image (BirthdayCard unchanged), no text fallback |
+| Mobile Quests, Share your win | **text** ("I finally know where my money goes - Automonie") | image card |
+| Mobile Profile, My cards re-share | image | unchanged (re-shares the saved card) |
+| Web Insights, personality and voice Share | **text** | image card (PNG share sheet, or download on desktop) |
+| Web Recap, Share | **text** | image card |
+| Web Money Wrapped, Share | image with text caption, text fallback | image card, no text, no emoji |
+
+A failed capture now says "Could not make your card" instead of sending a line of text, everywhere.
+
+**Not converted, and why.**
+- `owed-to-me.tsx` "remind" opens WhatsApp with a typed message to one named person that includes the amount owed (and a smiley emoji, which breaks the no-emoji rule). It is a private payment reminder, not a shareable; an image card cannot carry what it is for. Left as is. The emoji should come out; not done as it is outside Part H.
+- PDF exports (income report, transactions, statements) and the Gmail filter XML are documents whose purpose is the figures. Left as is. If the owner means "nothing leaves the app with an amount" literally, the income report is a deliberate exception that needs a decision.
+- The public quiz on the site (`automonie-web/src/pages/quiz.astro`, `finpilot-site/assets/quiz.js`) already shares an image first, but falls back to text if the canvas fails and sends the text as a caption. Not touched (separate repos, the quiz card is its own design). Needs the same treatment.
+- Web cards have no illustration (the art lives in the app) and show a hero only for detonator, Ajo, soft life, sapa and detty, because the web archetype exposes fewer signals. The web copy in `frontend/src/lib/shareCard.js` is a hand copy of the mobile strings file and must be kept in step.
+
+**What the audit of the old cards found (step 3 to 5).** The personality artwork had its title and body text baked into the picture, so the words could not be fixed in code. Besides the Ajo body ("stash savings and immediately on payday") and "AJO", the Last-Week art spelt DETONATOR as "DETINATOR", "Softlife" had no hyphen, and the **Subscription Collector art showed naira prices** (Netflix, Spotify and the rest) on its phone widgets, which broke the no-amounts rule on a card already shipping. So the old art is no longer used on cards. `scripts/build-share-art.py` crops each illustration to the person only into `assets/share-art/`, repaints the Ajo notes as plain pale notes (no dollar sign, no portrait, no figures) and paints the subscription widgets out; all words are now drawn in code from `src/lib/shareCardCopy.ts`, the one reviewed strings file (new Ajo line: "You pay yourself first, the moment payday lands, and you build small small, consistently."). The originals in `assets/personalities` are untouched and still used by the app screens.
+
+**Hero stat per archetype** (`heroFor`): ghost, share sent on or withdrawn (never Other); last-week, share in the final 7 days; subscriptions, count of charges (2 or more); Ajo, share of income kept (else share to savings); soft life, share on the good life; sapa and detty, share of income spent; steady, top category only if it is a real one between 10 and 90 percent. Anything else shows days tracked only. No chart, axis or total appears, and no percentage travels with its total.
+
+**Layout and themes.** The card uses the Round 11 share card layout (Ankara frame, dark inner card, eyebrow, picture, name, line, hero, days tracked, footer), the same as the birthday card. It reads only fixed dark tokens, never the active theme, so Dark, Light and Teal produce identical pixels; text is white or 84 percent white on `shareCardBg` and the mint eyebrow, well over 4.5:1. It is captured at 1080 px wide by explicit size, so output is sharp at any pixel density. Archetype colours are used only as fills and borders, never as text (some fail 4.5:1 on the dark card).
+
+**Open.** Layout (feed text block height, art crop focus per personality) was sized by hand and never rendered on a device; check each of the eight cards in feed and story on a phone, in particular the longest title and line (Subscription Collector) in the 4:5 feed.

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import axios from 'axios';
 import { API_URL } from '../config';
 import { prettyMerchant, computeArchetype } from '../lib/insights';
+import { shareCardImage, archetypeCard, recapCard } from '../lib/shareCard';
 
 // Recaps (web parity with the mobile /recap screen). Spotify-style period "stories"
 //, daily / weekly / monthly / yearly, computed client-side from the user's own
@@ -106,7 +107,7 @@ function RecapPlayer({ all, meta, onClose }) {
   const [idx, setIdx] = useState(0);
   const [toast, setToast] = useState('');
   const touchX = useRef(null);
-  const { heading, slides } = useMemo(() => buildSlides(all, meta), [all, meta]);
+  const { slides } = useMemo(() => buildSlides(all, meta), [all, meta]);
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 2000); };
 
   const go = useCallback((d) => setIdx((i) => Math.max(0, Math.min(slides.length - 1, i + d))), [slides.length]);
@@ -116,15 +117,21 @@ function RecapPlayer({ all, meta, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [go, onClose]);
 
+  // Every recap shares as an image card, never text, and never an amount.
   const share = async () => {
-    const era = slides.find((s) => s.key === 'era' || s.key === 'arche');
-    const text = era
-      ? `My ${heading.toLowerCase()}: ${era.big}.\n"${era.sub}"\n\nGet yours on Automonie → automonie.com`
-      : `My ${heading} on Automonie → automonie.com`;
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else { await navigator.clipboard.writeText(text); flash('Copied: paste it anywhere'); }
-    } catch { /* cancelled */ }
+    const { window: win, from, to, label } = meta;
+    const rows = all.filter((t) => t.date >= from && t.date <= to);
+    const days = new Set(rows.map((t) => t.date)).size;
+    const period = label || `${from} to ${to}`;
+    let card = recapCard(win, '#139DA0', days, period);
+    if (win === 'month') {
+      const inc = rows.filter((t) => t.type === 'income').reduce((x, t) => x + Math.abs(t.amount), 0);
+      const r = computeArchetype(rows, inc, String(from).slice(0, 7));
+      if (r) card = archetypeCard(r.archetype.key, r.archetype.color, r.signals, days, period);
+    }
+    flash('Making your card...');
+    const res = await shareCardImage(card, 'automonie-recap.png');
+    flash(res === 'saved' ? 'Card saved' : res === 'failed' ? 'Could not make your card' : '');
   };
 
   const s = slides[idx];

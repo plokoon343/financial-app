@@ -165,3 +165,33 @@ Every part A to K is built, committed and pushed, and the level and XP engine wi
 - Plan/Cashflow safe to spend is now "rest of the calendar month", not "until the next pay day". Part F's refusal to trust the default pay day of 28 applies here too; the forecast chart itself still models pay day. Cashflow copy changed to match. A balance typed on the Cashflow screen still overrides the starting money, using the same bills window.
 - Budget nudges now count today in "days to go" (threshold of 5 unchanged).
 - Not touched: notification text that quotes safe to spend (none found); widgets do not exist yet.
+
+## Part C progress note (screenshots allowed everywhere)
+
+Removed the `useAlwaysBlockScreenCapture` hook from `PrivacyGuard.tsx` and its four call sites: sign-in (`login.tsx`, always on), register OTP step (`register.tsx`), delete-account modal (`settings.tsx`) and the app-lock screen (`AppLock.tsx`). Those were the per-screen `preventScreenCaptureAsync` calls, and the sign-in one is why capture was blocked on build 455f8ec5.
+
+Grep of the mobile `src`, `app.json` and plugins for `useAlwaysBlock|preventScreenCapture|FLAG_SECURE`: the only remaining call is the one inside `PrivacyGuard`'s effect, which runs only when the "Block screenshots" setting (`screenSecurity`) is on, and it is mounted once, app-wide. When off, it calls `allowScreenCaptureAsync`. No other file touches capture.
+
+Subtitle: already read "Blocks screenshots and screen recording across the app" (Round 11 wording changed earlier), which is true for the app-wide switch, so no copy change was needed.
+
+Checks: mobile `npx tsc --noEmit` and eslint on the touched files are clean.
+
+Not verified: this needs a new build on a device. Taking a screenshot on the sign-in screen with the switch off is the real test, and I could not do it here. It will not work on build 455f8ec5, since that binary has the old code.
+
+## Part D progress note (21 Nov 2026, mobile commit 8acf5d2, backend untouched)
+
+**Built.** Tab bar is Home, Money, +, Insights, Plan, drawn by `PillTabBar` (now wired into `(tabs)/_layout.tsx`, which also drops the old overlay FAB; the tour's + target still points at the pill bar's button). You is the root screen `src/app/profile.tsx` with a back button (falls through to Home when opened with nothing behind it). `YouAvatar` sits top left on Home, Money, Insights and Plan, with a count for unopened recap cards. Insights is `(tabs)/insights/` with its own Stack. Home has `HomeInsightCard` ("INSIGHT · 1 OF N", first line of the same feed, opens the Insights tab, hidden when the feed is empty). Recap circles read "Yesterday recap", "Last week", the month name, and a new "Badges" circle (earned/total, opens You). Tour step for Plan moved to slot 4 and its target rect fits the pill bar.
+
+**Routes checked (by grep and by file structure; not run on a device).** URLs did not change: `/profile` and `/insights` resolve to the new files, so `finpilot://profile` and `finpilot://insights` still land. Every reference to the You tab: Home avatar `go('/(tabs)/profile')` (the only explicit one; now YouAvatar to `/profile`). Notification `nav` values in the backend: `/goals`, `/insights`, `/email-forwarding`; none pointed at You. Insight feed routes: all `/insights`. Other callers of `/insights`: You streak tile (kept as the second way in), Money's insight line, the Home empty-feed "More insights" link. All push to the tab.
+
+**21 Nov patch (7dd22a0).** Folded in. The always-on "See all" on the Home read is removed (the insight card is the door, plus the tab). The named Insights row on You is removed (the tab replaces it). The streak tile on You stays. The old Home carousel is replaced by the single card; the plain "The Automonie read" text only shows when the feed is empty.
+
+**Announcement and journey cards.** Unchanged slots: `AnnouncementCard` directly under the hero (above the tiles); `JourneyCard` below the Ask bar. The new insight card sits under the tiles, above Quick look.
+
+**Not matched to the board / open.**
+- The avatar count counts unopened recap cards only. Badges are worked out from goals, budgets and tracking that only You loads, so a badge-only count would need a second copy of that logic.
+- The Badges circle shows kept badges (stored when You last ran), so it can lag until You is opened.
+- The row of circles is hidden when there are no recaps (as before), so Badges hides with it.
+- The card opens `/insights` as a whole; there is no per-insight view to focus yet (Part E).
+- Plan icon is Ionicons `disc` (board draws concentric rings). The texture is untouched: Insights and You use the same `GradientBg`/`Screen` as before.
+- tsc clean, `expo lint` 0 errors (12 old warnings), contrast audit 414 passed. Not seen on a device; no screenshots.

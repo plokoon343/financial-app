@@ -531,6 +531,10 @@ const userSchema = new mongoose.Schema({
   categoryRenames: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
   hiddenCategoryIds: { type: [String], default: [] },
   otherReadCardLastShownMonth: { type: String, default: '' },
+  // Round 13 Part G: this user's own invite code (made on first use, then stable), and the code
+  // of whoever invited them, if a valid one was attached at sign-up. See lib/invite.js.
+  inviteCode:    { type: String, unique: true, sparse: true },
+  invitedByCode: { type: String, default: '', index: true },
   resetToken: String,
   resetTokenExpiry: Date,
 }, { timestamps: true });
@@ -589,6 +593,7 @@ const pendingRegistrationSchema = new mongoose.Schema({
   password:  { type: String, required: true },   // bcrypt hash
   otpHash:   { type: String, required: true },
   otpExpiry: { type: Date, required: true },
+  invitedByCode: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now, expires: 60 * 30 },
 });
 const PendingRegistration = mongoose.model('PendingRegistration', pendingRegistrationSchema);
@@ -2851,6 +2856,61 @@ app.get('/api/app-config', (req, res) => {
 });
 
 // Auth
+// ── Invite codes (Round 13 Part G, lib/invite.js) ─────────────────────────────
+// A code is attached to a new account only when it is real and belongs to someone else. Anything
+// else is quietly ignored: a bad code must never stop a person signing up.
+const invite = require('./lib/invite');
+const inviteOpenSchema = new mongoose.Schema({
+  code: { type: String, required: true },
+  key:  { type: String, required: true },   // salted hash of visitor + day, never the raw address
+  day:  { type: String, required: true },
+  at:   { type: Date, default: Date.now, expires: 60 * 60 * 24 * 400 },
+});
+inviteOpenSchema.index({ code: 1, key: 1 }, { unique: true });
+const InviteOpen = mongoose.model('InviteOpen', inviteOpenSchema);
+async function validInviteCode(raw, newEmail) {
+  const code = invite.normalise(raw);
+  if (!code) return '';
+  const owner = await User.findOne({ inviteCode: code }).select('email').lean();
+  return owner && invite.canAttach({ code, ownerEmail: owner.email, newEmail }) ? code : '';
+}
+async function ensureInviteCode(userId) {
+  const u = await User.findById(userId).select('inviteCode').lean();
+  if (u && u.inviteCode) return u.inviteCode;
+  for (let i = 0; i < 6; i += 1) {
+    const code = invite.generate();
+    try {
+      const r = await User.updateOne({ _id: userId, $or: [{ inviteCode: { $exists: false } }, { inviteCode: null }] }, { $set: { inviteCode: code } });
+      if (r.modifiedCount) return code;
+      const again = await User.findById(userId).select('inviteCode').lean();   // another request won the race
+      if (again && again.inviteCode) return again.inviteCode;
+    } catch (e) { if (e.code !== 11000) throw e; }   // duplicate code: draw again
+  }
+  throw new Error('could not make an invite code');
+}
+app.get('/api/me/invite', auth, async (req, res) => {
+  try {
+    const code = await ensureInviteCode(req.user._id);
+    const [opens, signups] = await Promise.all([InviteOpen.countDocuments({ code }), User.countDocuments({ invitedByCode: code })]);
+    // `installs` is deliberately absent: the app cannot be told which link brought it (see lib/invite.js).
+    res.json({ code, link: `${PUBLIC_API_URL}/i/${code}`, opens, signups });
+  } catch (e) { console.error('[me/invite]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+// The link people tap. Counts one open per visitor per day, then sends them to the download page
+// with the code in the address so the sign-up form can pick it up. Never an error page.
+app.get('/i/:code', rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false }), async (req, res) => {
+  const code = invite.normalise(req.params.code);
+  const dest = `${SITE_URL}/download${code ? `?invite=${code}` : ''}`;
+  try {
+    if (code && await User.exists({ inviteCode: code })) {
+      const day = invite.dayStamp();
+      const key = invite.openKey({ code, ip: req.ip, ua: req.get('user-agent'), day, salt: JWT_SECRET });
+      await InviteOpen.updateOne({ code, key }, { $setOnInsert: { code, key, day } }, { upsert: true }).catch(() => {});
+    }
+  } catch { /* counting must never block the redirect */ }
+  res.redirect(302, dest);
+});
+
 app.post('/api/register', authLimiter, async (req, res) => {
   try {
     const { name, email, password, phone } = req.body;
@@ -2866,6 +2926,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
     const cleanEmail = email.toLowerCase().trim();
     const existing = await User.findOne({ email: cleanEmail });
     if (existing) return res.status(400).json({ message: 'User already exists' });
+    const invitedByCode = await validInviteCode(req.body.inviteCode, cleanEmail);
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
@@ -2878,7 +2939,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
       await PendingRegistration.findOneAndUpdate(
         { email: cleanEmail },
         {
-          email: cleanEmail, name, phone: cleanPhone.slice(0, 20), password: hashedPassword,
+          email: cleanEmail, name, phone: cleanPhone.slice(0, 20), password: hashedPassword, invitedByCode,
           otpHash: hashToken(otp), otpExpiry: new Date(Date.now() + 15 * 60 * 1000), createdAt: new Date(),
         },
         { upsert: true, new: true, setDefaultsOnInsert: true },
@@ -2891,7 +2952,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
       }).catch((e) => console.error('[register-verify] email failed:', e.message));
       return res.status(201).json({ otpRequired: true, email: cleanEmail });
     }
-    const user = new User({ name, email: cleanEmail, password: hashedPassword, phone: cleanPhone.slice(0, 20), emailVerified: true, signupClient: clientOf(req) });
+    const user = new User({ name, email: cleanEmail, password: hashedPassword, phone: cleanPhone.slice(0, 20), emailVerified: true, signupClient: clientOf(req), invitedByCode });
     await user.save();
     recordConsent(user._id, 'terms', 'granted', { source: clientOf(req) || 'web' });
     recordConsent(user._id, 'privacy', 'granted', { source: clientOf(req) || 'web' });
@@ -2965,7 +3026,7 @@ app.post('/api/verify-login-otp', authLimiter, async (req, res) => {
     if (!pending) return res.status(400).json({ message: 'No pending verification. Please sign in again.' });
     if (pending.otpExpiry < new Date()) return res.status(400).json({ message: 'Code expired. Please sign up again.' });
     if (pending.otpHash !== hashToken(code)) return res.status(400).json({ message: 'Incorrect code' });
-    const created = new User({ name: pending.name, email: pending.email, password: pending.password, phone: pending.phone, emailVerified: true, lastLogin: new Date(), signupClient: clientOf(req) });
+    const created = new User({ name: pending.name, email: pending.email, password: pending.password, phone: pending.phone, emailVerified: true, lastLogin: new Date(), signupClient: clientOf(req), invitedByCode: pending.invitedByCode || '' });
     await created.save();
     recordConsent(created._id, 'terms', 'granted', { source: clientOf(req) || 'web' });
     recordConsent(created._id, 'privacy', 'granted', { source: clientOf(req) || 'web' });
@@ -3039,6 +3100,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
         password: randomPw,
         googleId: payload.sub,
         signupClient: clientOf(req),
+        invitedByCode: await validInviteCode(req.body.inviteCode, email),
       });
     } else if (!user.googleId) {
       user.googleId = payload.sub;

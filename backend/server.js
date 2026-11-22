@@ -4325,8 +4325,13 @@ async function loadSavingsFigures(user, now = new Date()) {
 app.get('/api/savings/summary', auth, async (req, res) => {
   try {
     if (!(await flagOn('r13_savings_apps', req.user._id))) return res.json({ enabled: false });
-    const fig = await loadSavingsFigures(req.user);
-    res.json({ enabled: true, ...fig, insight: savingsInsight(fig) });
+    // Optional ?month=YYYY-MM for a past month (Round 14 Part B, month wrapped on the 1st). Anything else is this month.
+    const m = /^(\d{4})-(\d{2})$/.exec(String(req.query.month || ''));
+    const asked = m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? new Date(Number(m[1]), Number(m[2]) - 1, 15) : null;
+    const when = asked && asked <= new Date() ? asked : new Date();
+    const fig = await loadSavingsFigures(req.user, when);
+    const month = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, '0')}`;
+    res.json({ enabled: true, ...fig, month, insight: savingsInsight(fig) });
   } catch (e) { console.error('[savings/summary]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 // The balance a person types by hand. Shown as "You entered" with its date, nothing more.

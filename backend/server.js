@@ -20,6 +20,7 @@ const { fingerprint, matchScore, splitDuplicates, MERGE, PROBABLE: PROBABLE_DUP 
 const { detectTransfers, scorePair, routeKey } = require('./lib/internalTransfers');
 const { classifyKind } = require('./lib/txnKinds');
 const ignoredRows = require('./lib/ignoredRows');
+const splitTxn = require('./lib/splitTxn');
 const { reclassifyRow, retireRow, MACHINE_KINDS } = require('./lib/reclassify');
 const { COUNTED_TYPES, monthRange, periodFigures } = require('./lib/periodView');
 const { pairReversals } = require('./lib/reversals');
@@ -612,10 +613,25 @@ const transactionSchema = new mongoose.Schema({
   // non-discretionary kinds (cash_withdrawal / loan_in / debt_repayment / reversal
   // / failed) come from lib/txnKinds: all excluded from spending/income math the
   // same way (they are neither 'income' nor 'expense', so aggregations skip them).
-  type: { type: String, enum: ['income', 'expense', 'internal_transfer', 'cash_withdrawal', 'loan_in', 'loan_out', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back', 'ignored'], required: true },
+  type: { type: String, enum: ['income', 'expense', 'internal_transfer', 'cash_withdrawal', 'loan_in', 'loan_out', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back', 'ignored', 'split', 'friend_share'], required: true },
   // Round 14 Part C "Not mine": the type the row had before it was ignored (lib/ignoredRows).
   ignoredFrom: { type: String, enum: ['', 'income', 'expense'], default: '' },
   ignoredAt: { type: Date },
+  // Round 14 Part F "Split": the original keeps its amount with type 'split' (splitFrom = the type
+  // it had); each part is a row with splitParentId. A friend's part is type 'friend_share' and
+  // carries shareFor ({ name, amountKobo, status }) for the phase 3 "owed to you" reminders.
+  splitFrom: { type: String, enum: ['', 'income', 'expense'], default: '' },
+  splitParentId: { type: String, default: '' },
+  splitIndex: { type: Number },
+  shareFor: {
+    type: new mongoose.Schema({
+      name: { type: String, default: '' },
+      amountKobo: { type: Number, default: 0 },
+      status: { type: String, enum: ['open', 'settled', 'dropped'], default: 'open' },
+      createdAt: { type: Date, default: Date.now },
+    }, { _id: false }),
+    default: undefined,
+  },
   // Round 14 Part C: the user's own one-line note on a transaction (shown on detail only).
   note: { type: String, default: '', maxlength: 200 },
   // Origin tracking so transactions can be grouped/deleted by bank statement.
@@ -4503,7 +4519,7 @@ app.get('/api/transactions', auth, async (req, res) => {
     const { month, bank, category, type, q: search, sort, order } = req.query;
     // Ignored rows ("Not mine") are not part of the user's money, so no list carries them;
     // GET /api/transactions/ignored is the one place they show.
-    const query = { userId: req.user._id, type: { $ne: 'ignored' } };
+    const query = { userId: req.user._id, type: { $nin: ['ignored', 'split', 'friend_share'] } };
     if (/^\d{4}-\d{2}$/.test(month || '')) {
       const start = new Date(`${month}-01T00:00:00.000Z`);
       const end = new Date(start); end.setUTCMonth(end.getUTCMonth() + 1);
@@ -4625,6 +4641,9 @@ app.put('/api/transactions/:id', auth, async (req, res) => {
   try {
     const txn = await Transaction.findOne({ _id: req.params.id, userId: req.user._id });
     if (!txn) return res.status(404).json({ message: 'Transaction not found' });
+    // Round 14 Part F: a split's amount and kind are fixed, or the parts would stop adding up.
+    if (txn.type === 'split') return res.status(409).json({ message: 'This payment is split. Undo the split to change it.' });
+    if (txn.splitParentId && (req.body.amount !== undefined || req.body.type !== undefined)) return res.status(409).json({ message: 'This is part of a split. Undo the split to change its amount.' });
     const { date, description, amount, category, type } = req.body;
     const categoryChanged = category !== undefined && category.trim() !== txn.category;
     // Every correction is logged for learning (personal rules + the weekly report).
@@ -4723,6 +4742,9 @@ app.delete('/api/transactions/batch/:batchId', auth, async (req, res) => {
 app.delete('/api/transactions/:id', auth, async (req, res) => {
   const transaction = await Transaction.findOne({ _id: req.params.id, userId: req.user._id });
   if (!transaction) return res.status(404).json({ message: 'Transaction not found' });
+  if (transaction.splitParentId) return res.status(409).json({ message: 'This is part of a split. Undo the split first.' });
+  // Deleting the original of a split takes its parts with it, so nothing is left counting.
+  if (transaction.type === 'split') await Transaction.deleteMany({ userId: req.user._id, splitParentId: String(transaction._id) });
   await Transaction.findByIdAndDelete(req.params.id);
   res.json({ message: 'Transaction deleted' });
 });
@@ -6130,6 +6152,7 @@ function aggregateCounterparties(txns, holderName) {
   const agg = new Map();
   for (const t of txns) {
     if (t.type === 'ignored') continue; // "Not mine": not part of anyone's ledger
+    if (t.type === 'friend_share' || t.splitParentId) continue; // a split's parts: the original (type 'split') stands for the payment
     const cp = extractCounterparty(t.description);
     if (!cp) continue;
     // A transfer to/from the user's own account is internal, not a contact.
@@ -7168,6 +7191,50 @@ app.post('/api/transactions/:id/unignore', auth, async (req, res) => {
     t.set(patch); await t.save();
     res.json({ ok: true, type: t.type });
   } catch (e) { console.error('[unignore]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+
+// Split a transaction (Round 14 Part F). Definition and arithmetic: lib/splitTxn.js.
+// GET returns the original and its parts, from either the original's id or a part's id.
+async function loadSplitFamily(uid, id) {
+  const t = await Transaction.findOne({ _id: id, userId: uid });
+  if (!t) return null;
+  const parent = t.splitParentId ? await Transaction.findOne({ _id: t.splitParentId, userId: uid }) : t;
+  if (!parent) return { orphan: t };
+  const parts = parent.type === 'split' ? await Transaction.find({ userId: uid, splitParentId: String(parent._id) }).sort({ splitIndex: 1 }).lean() : [];
+  return { parent, parts };
+}
+app.get('/api/transactions/:id/split', auth, async (req, res) => {
+  try {
+    const fam = await loadSplitFamily(req.user._id, req.params.id);
+    if (!fam) return res.status(404).json({ message: 'Transaction not found' });
+    if (fam.orphan) return res.json({ split: false });
+    res.json({ split: fam.parent.type === 'split', parentId: String(fam.parent._id), parent: fam.parent.toObject(), parts: fam.parts });
+  } catch (e) { console.error('[split get]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+app.post('/api/transactions/:id/split', auth, async (req, res) => {
+  try {
+    const t = await Transaction.findOne({ _id: req.params.id, userId: req.user._id });
+    if (!t) return res.status(404).json({ message: 'Transaction not found' });
+    if (t.type === 'split') return res.status(409).json({ message: 'This one is already split. Undo it first to change it.' });
+    const plan = splitTxn.planSplit(t, req.body && req.body.parts);
+    if (!plan.ok) return res.status(400).json({ message: plan.error });
+    const docs = await Transaction.insertMany(splitTxn.childDocs(t, plan.parts));
+    t.set(splitTxn.parentPatch(t)); await t.save();
+    res.json({ ok: true, parentId: String(t._id), parts: docs });
+  } catch (e) { console.error('[split]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+app.post('/api/transactions/:id/unsplit', auth, async (req, res) => {
+  try {
+    const fam = await loadSplitFamily(req.user._id, req.params.id);
+    if (!fam) return res.status(404).json({ message: 'Transaction not found' });
+    if (fam.orphan) return res.json({ ok: true, already: true });
+    const patch = splitTxn.restorePatch(fam.parent);
+    if (!patch) return res.json({ ok: true, already: true });
+    // Parts go first by parent id, so none can be left behind even if the count differs.
+    const del = await Transaction.deleteMany({ userId: req.user._id, splitParentId: String(fam.parent._id) });
+    fam.parent.set(patch); await fam.parent.save();
+    res.json({ ok: true, type: fam.parent.type, removed: del.deletedCount });
+  } catch (e) { console.error('[unsplit]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 
 // A saved row that was never a transaction (an OTP or promo that slipped through).
@@ -12725,7 +12792,7 @@ async function detectAndApplyLinks(userId, opts) {
   const o = opts || {};
   const since = o.since || new Date(Date.now() - 120 * 86400000);   // a refund reaches back 90 days
   const [rows, user, routes] = await Promise.all([
-    Transaction.find({ userId, type: { $ne: 'ignored' }, date: { $gte: since } })
+    Transaction.find({ userId, type: { $nin: ['ignored', 'split', 'friend_share'] }, splitParentId: { $in: ['', null] }, date: { $gte: since } })
       .select('type amount date bank bankCode accountMask description category reference cashParentId cashAllocated links')
       .lean(),
     User.findById(userId).select('name').lean(),

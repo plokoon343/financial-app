@@ -171,3 +171,50 @@ Built in finpilot-mobile and financial-app, committed in each, not pushed, no EA
 - "Not a transaction" (deletes the row) moved from the page into the More menu so it is not confused with Not mine.
 
 **Owed.** Device pass in Dark, Light and Teal; the Ignored list; the photo picker on a real phone; masked and unmasked alert on a real SMS row; the Undo window for Not mine; Set a limit on a category with three months of history and one with none. The web app has no Ignored screen, but its lists never show ignored rows.
+
+## Part D progress note (Notification centre, 22 Nov 2026)
+
+Built in finpilot-mobile and financial-app, committed in each, not pushed, no EAS build, no OTA. `npx tsc --noEmit` clean, `expo lint` 0 errors (10 warnings, none new), contrast audit 634 passed 0 failed (15 new checks for this screen), backend `npm test` 82/82 including the new `lib/notificationCentre.test.js` (18 checks), mobile `scripts/centre-view.test.ts` passes. No native change, so OTA-able. The Notification model, bell and `/notifications` screen already existed, so this part reworked them rather than adding a parallel list. Not seen on a device; no screenshots yet.
+
+**Source inventory: what already produced a message, and what the centre does with it**
+
+| Source | In the centre? | Filter | Copy or pointer |
+|---|---|---|---|
+| `Notification` rows (the bell list that already existed) | This IS the list | by `section` | the thing itself |
+| Announcements (Round 10 Part D) | Yes, one row made the first time it is served (already so) | News | copy of title and body, with button label and route; its seen, tapped, dismissed state stays in `AnnouncementState` and is read at list time |
+| Admin broadcast (`notify-all`) | Yes | News | copy |
+| Insight calendar pushes (Round 13 Part C) | Yes | Insights | copy of the text; the card itself stays on Insights and Home |
+| Open weekly and monthly insights with no push | Yes, made when the list opens | Insights | copy, same key as the push (`insight:type:period`), so one insight is one row |
+| Subscription renewal reminders | Yes | To do, button "Keep or cancel" to `/subscriptions` | copy plus a `ref` to the subscription; the subscription is the truth |
+| Bill due, "Check a captured transaction" | Yes | To do (row opens Bills or Quick look; no button) | copy |
+| Budget alerts, payment, plan and forwarding notices | Yes | All only (no filter of their own) | copy |
+| Quick look action cards | One live row, "N things need a quick look", button "Sort now" to `/actions` | To do | pointer, never stored: built from the queue's own counts each time the list is read, gone when the queue is empty |
+| Journey moments | No | none | stay inline on Home with their own state |
+| Nudges | No | none | push only, with their own open log |
+| Part B moments (payday, wrap, birthday) | No | none | full screens, shown once |
+
+**Copy or pointer.** Anything that is a message is a stored copy (it said something at a time, and 90 days of history means it must survive the source changing). Anything that asks a question is a pointer to the thing, and the answer lives there. Quick look is a pure pointer. A renewal entry is a copy that watches its subscription. So a card answered in Quick look cannot be answered again from the centre, and a renewal kept or cancelled on Subscriptions stops being actionable in the centre.
+
+**Read versus done.**
+- Read: the person has seen it. Tapping a row, tapping its button, Mark all read, or opening Insights (for an insight row) all read it. It clears the dot only.
+- Done: the thing it asked was answered elsewhere. The server works it out at list time (`present` in `lib/notificationCentre.js`): the subscription was kept after the reminder (`keptAt`, new field), cancelled, being cancelled, stopped or deleted, the renewal date has passed, or the announcement button was tapped or the card dismissed. A done entry loses its button, shows "Done. You kept it." (or the matching words), never counts as unread, and stays as history. `doneAt` is written back at list time, and the Keep, start-cancel, mark-cancelled and delete endpoints settle their entries straight away, so the bell count (which reads the stored flag) agrees without opening the centre.
+- The button never marks a to do done. It reads the entry (and records the tap for an announcement) and goes to the real screen. Only answering there does it.
+- The live Quick look row has no unread state at all: it is "Waiting now" while the queue has cards.
+
+**The bell dot against the Insights tab dot.** Bell dot = any stored unread entry OR the Insights tab dot (`bellDot`, using the calendar state Home already holds), so a tab dot can never exist without a bell dot. The other way round, opening Insights marks the open weekly and monthly entries read on the server, and reading an insight entry, or Mark all read, sets `insightSeen` the same way, so the tab dot goes with the bell. Opening the centre makes rows for open insights that had no push, so the list shows what the tab dot is about.
+
+**90 days and the deletion path.** The list returns the last 90 days only. Removal is on read first: opening the list deletes that person's older rows (`createdAt` is indexed with the user). A daily in-process pass (and one 90 s after boot) deletes everyone's older rows as a backstop; it is not a cron and only runs while the server is awake, which is why the on-read delete is the main path. Rows that carry an "only once" promise (`bank-suggest:` and `...-once` keys) are hidden after 90 days but never deleted, so "once" stays true. A Mongo TTL index was rejected because it would delete those too and re-fire the once-notices.
+
+**"Add an app".** Part H's apps are found from alerts, and the phone has no screen that adds one, only the Accounts add sheet (any name by hand). So the button points at `/accounts?add=1`, and Accounts now opens its add sheet when it sees `add=1`. The announcement carries it: the owner writes an announcement with button label "Add an app" and button link `/accounts?add=1`, and the row takes the label and route from it. I did not create that announcement; it is data for the owner to publish.
+
+**Deviations and honest gaps.**
+- Quick look's row has no unread dot (the board draws one). A permanent dot while any card waits would stop the bell ever clearing.
+- The board copy "About 30 seconds in Quick look" was not used: there is no basis for the time. The row reads "One tap each, in Quick look."
+- The trash button on each row is gone (the board has none). The delete endpoint still exists. History trims itself at 90 days.
+- No texture on this screen: the board has none, and the texture note covers splash and moment screens. Flat canvas.
+- Amounts inside server-written text go through `maskAmountsInText` under hide mode. They are not `Amount.tsx` components because the server wrote them into sentences.
+- Old subscription reminder rows kept their key in `link`; they are still understood, and are no longer treated as routes (which fixes a tap that tried to open `sub_renewal_...`). New ones use `dedupeKey` and `ref`; the reminder job checks both so nobody is reminded twice across the change.
+- The list is capped at 300 entries in the window, with no paging.
+- Not tested: the `server.js` endpoints (it cannot be loaded without a database). The rules they call are in the tested library.
+
+**Owed.** Device pass in Dark, Light and Teal; a renewal answered on Subscriptions then the centre reopened; Mark all read against the Insights tab dot; a hide-mode check on the amounts in messages; publish the "Add an app" announcement and tap it.

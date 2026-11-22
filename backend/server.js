@@ -55,6 +55,7 @@ const { brandFor } = require('./lib/subscriptionBrands');
 const nudges = require('./lib/nudges');
 const journey = require('./lib/journey');
 const insightCalendar = require('./lib/insightCalendar');
+const centre = require('./lib/notificationCentre');
 const insightCompare = require('./lib/insightCompare');
 const pushLedger = require('./lib/pushLedger');
 const { homeSummary, safeToSpendFor, lagosCalendarDate } = require('./lib/homeSummary');
@@ -1314,14 +1315,32 @@ const notificationSchema = new mongoose.Schema({
   link:    { type: String, default: '' },       // where tapping the item navigates (a real in-app route)
   dedupeKey: { type: String, default: '' },     // idempotency key (e.g. reminder:statement:2026-09); NOT a nav target
   read:    { type: Boolean, default: false },
+  // Round 14 Part D (the notification centre). section: which filter it sits under (todo, insights, news; empty
+  // = All only). actionLabel + link: the button and where it goes. ref: the thing it is about (a subscription id),
+  // so answering that thing elsewhere can settle this entry. doneAt: answered elsewhere; never unread again.
+  section:     { type: String, default: '' },
+  actionLabel: { type: String, default: '' },
+  ref:         { type: String, default: '' },
+  doneAt:      { type: Date, default: null },
 }, { timestamps: true });
 notificationSchema.index({ userId: 1, createdAt: -1 });
+notificationSchema.index({ userId: 1, ref: 1 });
 const Notification = mongoose.model('Notification', notificationSchema);
 
-const createNotification = async (userId, { type = 'info', title, message = '', link = '', dedupeKey = '' }) => {
-  try { await Notification.create({ userId, type, title, message, link, dedupeKey }); }
+const createNotification = async (userId, { type = 'info', title, message = '', link = '', dedupeKey = '', section = '', actionLabel = '', ref = '' }) => {
+  try { await Notification.create({ userId, type, title, message, link, dedupeKey, section, actionLabel, ref }); }
   catch (e) { console.error('[createNotification]', e.message); }
 };
+// One row per dedupeKey per person, even when two paths (the push job and the centre opening) both want it.
+const upsertNotification = async (userId, fields) => {
+  try {
+    await Notification.updateOne({ userId, dedupeKey: fields.dedupeKey }, { $setOnInsert: { read: false, ...fields } }, { upsert: true });
+  } catch (e) { console.error('[upsertNotification]', e.message); }
+};
+// A thing a notification asked about was answered somewhere else: settle its entries so the bell stops counting them.
+const settleNotifications = (userId, ref) => Notification.updateMany(
+  { userId, ref: String(ref), doneAt: null }, { $set: { read: true, doneAt: new Date() } },
+).catch((e) => console.error('[settleNotifications]', e.message));
 
 // round 9 part A3: an in-app notice (the persisted "log that it arrived") plus a push
 // the moment a forwarding confirmation/notice email lands. Fire-and-forget by design -
@@ -1645,6 +1664,8 @@ const subscriptionSchema = new mongoose.Schema({
   // default (on for yearly or NGN 5,000+); an explicit true/false is the user's
   // own choice from "Remind me before it renews" on the detail screen.
   remindRenewal:    { type: Boolean, default: null },
+  // Round 14 Part D: when the person last chose "Keep it", so a renewal entry in the notification centre can see it was answered.
+  keptAt:           { type: Date, default: null },
   // Auto-detected from a charge we couldn't name (e.g. 'N FLX' we don't know): the
   // user is asked what it is. Cleared once they rename it.
   needsName: { type: Boolean, default: false },
@@ -3885,10 +3906,37 @@ app.patch('/api/admin/tickets/:id', auth, superAdminAuth, async (req, res) => {
 // --------------------------
 app.get('/api/notifications', auth, async (req, res) => {
   try {
-    const items = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(50);
-    const unread = await Notification.countDocuments({ userId: req.user._id, read: false });
-    res.json({ items, unread });
-  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+    const now = new Date();
+    const userId = req.user._id;
+    // History is 90 days. Old rows are removed here, when their owner opens the list, because there is no
+    // reliable cron to do it. Rows that carry an "only once" promise are hidden, never deleted.
+    Notification.deleteMany({ userId, createdAt: { $lt: centre.cutoff(now) }, dedupeKey: { $not: /^bank-suggest:|-once(:|$)/ } }).catch(() => {});
+    // The Insights tab dot has a row behind it: open weekly and monthly insights become entries when the list opens.
+    try {
+      const open = insightCalendar.openItems(await calendarContext(req.user, now), { dailyOptIn: req.user.insightDaily === true, feedback: req.user.insightFeedback });
+      for (const i of open) {
+        if (i.type === 'weekly' || i.type === 'monthly') await upsertNotification(userId, { ...centre.insightRowFields(i), read: (req.user.insightSeen || {})[i.type] === i.periodKey });
+      }
+    } catch (e) { /* the list works without it */ }
+    const rows = await Notification.find({ userId, createdAt: { $gte: centre.cutoff(now) } }).sort({ createdAt: -1 }).limit(300).lean();
+    const subIds = [...new Set(rows.map((n) => centre.renewalRef(n).id).filter(Boolean))];
+    const annIds = [...new Set(rows.map((n) => centre.announcementId(n)).filter(Boolean))];
+    const [subs, anns] = await Promise.all([
+      subIds.length ? Subscription.find({ userId, _id: { $in: subIds } }, { status: 1, keptAt: 1, nextPayment: 1 }).lean() : [],
+      annIds.length ? AnnouncementState.find({ userId, announcementId: { $in: annIds } }, { announcementId: 1, tapped: 1, dismissed: 1 }).lean() : [],
+    ]);
+    const items = centre.present(rows, {
+      subs: new Map(subs.map((x) => [String(x._id), x])),
+      annStates: new Map(anns.map((x) => [String(x.announcementId), x])),
+    }, now);
+    // Entries answered elsewhere stop counting as unread for good (the bell count reads the stored flag).
+    const settle = items.filter((x, i) => x.state === 'done' && rows[i] && !rows[i].doneAt).map((x) => x._id);
+    if (settle.length) Notification.updateMany({ userId, _id: { $in: settle } }, { $set: { read: true, doneAt: now } }).catch(() => {});
+    // Quick look is a pointer, never a copy: built from its own queue, absent when that is empty.
+    let live = [];
+    try { const q = await actionCardQueueCached(req.user); const l = centre.quickLookRow(q.counts, now); if (l) live = [l]; } catch (e) { /* no pointer */ }
+    res.json({ items, live, unread: centre.unreadCount(items), retentionDays: centre.RETENTION_DAYS });
+  } catch (e) { console.error('[notifications]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 
 // The current site-wide banner (or null). Any signed-in user; dismissal is client-side.
@@ -3909,7 +3957,7 @@ app.post('/api/admin/notify-all', auth, superAdminAuth, async (req, res) => {
     const message = (req.body?.message || '').toString().slice(0, 500);
     const link = (req.body?.link || '').toString().slice(0, 300);
     const users = await User.find({ isActive: { $ne: false } }, { _id: 1 }).lean();
-    const docs = users.map((u) => ({ userId: u._id, title, message, type, link }));
+    const docs = users.map((u) => ({ userId: u._id, title, message, type, link, section: 'news' }));
     if (docs.length) await Notification.insertMany(docs, { ordered: false });
     res.json({ sent: docs.length });
   } catch (e) { console.error('[notify-all]', e.message); res.status(500).json({ message: 'Broadcast failed.' }); }
@@ -4030,6 +4078,7 @@ app.get('/api/announcements/active', auth, async (req, res) => {
         await createNotification(req.user._id, {
           type: 'info', title: a.title, message: a.body,
           link: a.buttonLink && a.buttonLink.startsWith('/') ? a.buttonLink : '', dedupeKey: `announcement:${a._id}`,
+          section: 'news', actionLabel: a.buttonLink && a.buttonLink.startsWith('/') ? String(a.buttonLabel || '').slice(0, 60) : '',
         });
       } catch (e) { /* already recorded by a parallel request */ }
     }
@@ -4407,15 +4456,37 @@ app.post('/api/cron/announcements', async (req, res) => {
   } catch (e) { console.error('[cron/announcements]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 
+// Reading an insight entry counts as opening that insight, so the Insights tab dot and the bell go together.
+async function markInsightRowsSeen(user) {
+  const items = insightCalendar.openItems(await calendarContext(user, new Date()), { dailyOptIn: user.insightDaily === true, feedback: user.insightFeedback });
+  const set = {};
+  for (const i of items) if (i.type === 'weekly' || i.type === 'monthly') set[`insightSeen.${i.type}`] = i.periodKey;
+  if (Object.keys(set).length) await User.updateOne({ _id: user._id }, { $set: set });
+}
 app.patch('/api/notifications/:id/read', auth, async (req, res) => {
   try {
-    await Notification.updateOne({ _id: req.params.id, userId: req.user._id }, { read: true });
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Bad id' });
+    const n = await Notification.findOneAndUpdate({ _id: req.params.id, userId: req.user._id }, { read: true }).lean();
+    if (n && centre.sectionOf(n) === 'insights') await markInsightRowsSeen(req.user).catch(() => {});
     res.json({ message: 'ok' });
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+// The action button on an entry. Reads it; for an announcement it also records the tap. It never marks a to do done:
+// that happens only when the thing itself is answered (Keep or cancel, Quick look).
+app.post('/api/notifications/:id/act', auth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Bad id' });
+    const n = await Notification.findOneAndUpdate({ _id: req.params.id, userId: req.user._id }, { read: true }).lean();
+    if (!n) return res.status(404).json({ message: 'Not found' });
+    const aid = centre.announcementId(n);
+    if (aid) await AnnouncementState.updateOne({ userId: req.user._id, announcementId: aid }, { $set: { tapped: true } }, { upsert: true }).catch(() => {});
+    res.json({ route: centre.routeOf(n) });
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
 app.post('/api/notifications/read-all', auth, async (req, res) => {
   try {
     await Notification.updateMany({ userId: req.user._id, read: false }, { read: true });
+    await markInsightRowsSeen(req.user).catch(() => {});
     res.json({ message: 'ok' });
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -5425,6 +5496,9 @@ app.post('/api/insights/seen', auth, async (req, res) => {
     const set = {};
     for (const i of items) if (i.type === 'weekly' || i.type === 'monthly') set[`insightSeen.${i.type}`] = i.periodKey;
     if (Object.keys(set).length) await User.updateOne({ _id: req.user._id }, { $set: set });
+    // The bell goes with the tab: the entries for what is open now are read once Insights has been opened.
+    const keys = items.filter((i) => i.type === 'weekly' || i.type === 'monthly').map((i) => centre.insightKey(i));
+    if (keys.length) await Notification.updateMany({ userId: req.user._id, dedupeKey: { $in: keys }, read: false }, { read: true });
     res.json({ ok: true });
   } catch (e) { console.error('[insights/seen]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
@@ -5531,7 +5605,7 @@ async function runInsightCalendarPush(now = new Date()) {
       if (!(await claimPush(u._id, now, `insight:${it.type}`))) continue;
       await User.updateOne({ _id: u._id }, { $set: { [`insightPushed.${it.type}`]: it.periodKey } });
       await sendExpoPush(u.pushTokens, { title: it.title, body: it.body, data: { type: `insight_${it.type}`, nav: it.route } });
-      await createNotification(u._id, { type: 'info', title: it.title, message: it.body, link: it.route, dedupeKey: `insight:${it.type}:${it.periodKey}` }).catch(() => {});
+      await upsertNotification(u._id, { type: 'info', title: it.title, message: it.body, link: it.route, dedupeKey: centre.insightKey(it), section: 'insights' });
       sent += 1;
     } catch (e) { console.error('[insight-calendar]', String(u._id), e.message); }
   }
@@ -5703,7 +5777,7 @@ async function processDueBill(bill) {
   if (!(await claim())) return { bill: bill.name, status: 'skipped', amount: bill.amount };
   const link = `bill_due_${bill._id}_${new Date().toISOString().slice(0, 10)}`;
   if (!(await Notification.findOne({ userId, link }))) {
-    await createNotification(userId, { type: 'info', title: 'Bill due', message: `${bill.name} (₦${bill.amount.toLocaleString()}) is due.`, link });
+    await createNotification(userId, { type: 'info', title: 'Bill due', message: `${bill.name} (₦${bill.amount.toLocaleString()}) is due.`, link, section: 'todo' });
   }
   return { bill: bill.name, status: 'reminder', amount: bill.amount };
 }
@@ -5795,19 +5869,32 @@ async function sweepSubscriptionReminders() {
         const days = Math.ceil((next.getTime() - now.getTime()) / 86400000);
         const window = sub.remindDaysBefore ?? 3;
         if (days < 0 || days > window) continue;
-        const link = `sub_renewal_${sub._id}_${next.toISOString().slice(0, 10)}`;
-        if (await Notification.findOne({ userId: sub.userId, link })) continue;
+        const day = next.toISOString().slice(0, 10);
+        const dedupeKey = `sub_renewal:${sub._id}:${day}`;
+        // The old key lived in `link`; checking it too means nobody is reminded twice across the change.
+        if (await Notification.findOne({ userId: sub.userId, $or: [{ dedupeKey }, { link: `sub_renewal_${sub._id}_${day}` }] })) continue;
         const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
         await createNotification(sub.userId, {
           type: 'info', title: 'Subscription renews soon',
           message: `${sub.name} renews ${when}${sub.cost ? ` (about ₦${Math.round(sub.cost).toLocaleString()})` : ''}. Cancel it now if you don't want to be charged.`,
-          link,
+          dedupeKey, section: 'todo', actionLabel: 'Keep or cancel', ref: String(sub._id),
         });
       } catch (e) { console.error('[sub reminders] sub', String(sub._id), e.message); }
     }
   } catch (e) { console.error('[sub reminders]', e.message); }
 }
 setInterval(sweepSubscriptionReminders, 24 * 60 * 60 * 1000);
+
+// History is 90 days (Round 14 Part D). Each person's own list opening already trims their rows; this daily
+// pass, while the server is awake, catches people who stopped opening it. "Only once" rows are never deleted.
+async function trimNotificationHistory() {
+  try {
+    const r = await Notification.deleteMany({ createdAt: { $lt: centre.cutoff(new Date()) }, dedupeKey: { $not: /^bank-suggest:|-once(:|$)/ } });
+    if (r.deletedCount) console.log('[notifications/trim]', r.deletedCount);
+  } catch (e) { console.error('[notifications/trim]', e.message); }
+}
+setInterval(trimNotificationHistory, 24 * 60 * 60 * 1000);
+setTimeout(trimNotificationHistory, 90 * 1000);
 setTimeout(sweepSubscriptionReminders, 45 * 1000);
 
 // External scheduler trigger (Render free tier sleeps; the interval alone can miss a
@@ -7911,6 +7998,7 @@ async function ingestCapturedText(user, { text, sender = '', source, day }) {
       await createNotification(user._id, {
         type: 'info', title: 'Check a captured transaction',
         message: `We saved ${naira(parsed.amount)} (${parsed.description.slice(0, 40)}) but weren't sure about it. Give it a quick look.`,
+        link: '/actions', section: 'todo',
       }).catch(() => {});
     }
   }
@@ -9468,6 +9556,7 @@ app.put('/api/subscriptions/:id', auth, async (req, res) => {
 app.delete('/api/subscriptions/:id', auth, async (req, res) => {
   try {
     const sub = await Subscription.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
+    if (sub) await settleNotifications(req.user._id, sub._id);
     // One we found ourselves stays gone: the next charge must not bring it back.
     const key = sub && sub.autoDetected ? (sub.sourceKey || subscriptionKey(sub.name)) : '';
     if (key) await DismissedDetection.updateOne({ userId: req.user._id, key }, { $setOnInsert: { userId: req.user._id, key } }, { upsert: true }).catch(() => {});
@@ -9514,6 +9603,7 @@ app.post('/api/subscriptions/:id/start-cancel', auth, async (req, res) => {
     sub.status = 'cancelling';
     sub.cancelRequestedAt = new Date();
     await sub.save();
+    await settleNotifications(req.user._id, sub._id);
     res.json({ subscription: sub, guide: cancelGuideFor(sub.name) });
   } catch (e) { console.error('[start-cancel]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
@@ -9525,6 +9615,7 @@ app.post('/api/subscriptions/:id/mark-cancelled', auth, async (req, res) => {
     if (!sub) return res.status(404).json({ message: 'Not found' });
     sub.status = 'cancelled';
     await sub.save();
+    await settleNotifications(req.user._id, sub._id);
     res.json(sub);
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -9536,7 +9627,9 @@ app.post('/api/subscriptions/:id/keep', auth, async (req, res) => {
     if (!sub) return res.status(404).json({ message: 'Not found' });
     sub.status = 'active';
     sub.cancelRequestedAt = null;
+    sub.keptAt = new Date();
     await sub.save();
+    await settleNotifications(req.user._id, sub._id);
     res.json(sub);
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -11552,7 +11645,7 @@ app.get('/api/home/summary', auth, async (req, res) => {
       computeSafeToSpend(req.user, req.query, now),
       Transaction.findOne({ userId }).sort({ createdAt: -1 }).select('createdAt').lean(),
       // Bell count and this month's budgets ride along, so Home needs one request, not three.
-      Notification.countDocuments({ userId, read: false }),
+      Notification.countDocuments(centre.unreadFilter(userId, now)),
       Budget.find({ userId, month: budgetMonth }).select('category amount month').lean(),
     ]);
     const { monthTxns, sum, incomeIrregular, planning } = safe;

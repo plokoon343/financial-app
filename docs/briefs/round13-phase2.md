@@ -156,3 +156,39 @@ Built in the mobile repo, one commit. Design canvas "Loader with content" board 
 - Payday moment needs `salaryToday`; Home does not compute it before the list loads, so on the loader it is off (the birthday, milestone and month-end moments work). Wire it when Part F or a cached transactions read allows.
 - Screenshots on a real phone in all three themes: not done (nothing here has run on a device).
 - Diff searched for emoji, the em dash character and "Transfer" in the new copy: none (em dash check is in the tests; the word Transfer appears nowhere in new files (one tip said it; reworded)).
+
+## Part B progress note (22 Nov 2026)
+
+Built in the mobile repo, one commit (`3305612`). The "Avatar builder v2" and "Onboarding 4: avatar" boards were read from the design canvas and followed. Nothing in the backend changed: no mood needs a server field.
+
+**What was built**
+- Builder (`src/app/avatar.tsx`): pinned preview, the five moods to try, tabs Face, Hair, Outfit, Extras, Background, shuffle top right, sticky Save above the nav inset, texture applied. "Start from a look" sits at the top of Face. Hair tab has style, colour, and headwear (headwrap, gele, hijab); Extras has cap, earrings, headphones, glasses.
+- Parts (`src/components/avatarParts.tsx`, pure SVG, 48 box, Soft Clay): hair low cut, afro, locs, braids, bun, bald fade; headwear cap, headwrap, gele, hijab; facial hair stubble, moustache, beard; outfits tee (the old default), hoodie, corporate, Ankara shirt; earrings, headphones, glasses; scarf and party hat. Deep skin tones draw the face features light so eyes and mouth stay readable.
+- Eight starter looks and Shuffle (`lib/avatar.ts`). Avatars saved before this round still load (new fields default).
+- Onboarding: optional avatar step right after the name step ("Pick a look", shuffle, Customise, "This is me", Skip). A skipped one returns in Finish setting up. Customise saves first and the step reloads it, so it never overwrites the builder's version.
+- Moods are layers (eyes, brows, mouth, cheeks, a sparkle or confetti in the background), not five avatars. Home, You, the loader and empty states (Money list, no insights, no bills) draw the current mood.
+- Streak freeze: scarf on the day a free freeze saved the streak. Birthday: party hat all day, only with a saved birthday.
+
+**Where the mood is read from** (`lib/avatarMood.ts`, pure, 67 tests in `scripts/avatar-mood.test.ts`)
+- Order: Party, Proud, Concerned, Happy, Calm.
+- Concerned reads `homeStatus()` (`lib/homeView.ts`), the same status the hero, slim bar and Plan use: "Getting tight" or "Over". It is not recomputed. A test proves a huge week of spending with status On track is not Concerned.
+- Happy compares this week's expenses (Monday to today, expense rows only) with the server's `dailyAllowance` (from the Home summary, the number safe to spend is built from) times days into the week. It needs at least one expense this week and no tight or over status.
+- Party: `isBirthdayToday` (false with no saved birthday, tested) or a salary detected today by `detectSalary`. Proud: a goal reached, a streak of 7, 30, 60, 100 or 365 today, or a badge earned today.
+- Home publishes the decision once per day to `avatarDayStore`; the loader and You read it, and it is cached on the device for the day so a cold start shows the right face.
+- The Concerned face (raised brows, inner end never lower, small mouth, no frown) is data in `lib/avatarFaces.ts`, and a test fails if it turns sad or angry.
+
+**Differs from the brief or the board, and why**
+- **A9, notification large icon: not done.** Local notifications in the app are only daily reminders. Recap and celebration pushes come from the server, and Android's large icon needs an image URL the phone fetches; the avatar exists only on the device, so it would have to be rendered to a PNG and uploaded first. That is a design decision for a later part.
+- **Tap on Home (A7) vs deliberate Round 12 Part D code.** The Home avatar already opens You. On Home only, a tap now toggles the one-line note; the note carries a 44 px "Open You" link, so You is one tap further. Other tabs unchanged. Without a saved avatar the tap still opens You.
+- "Badge earned that day" is read from badges Home can prove (7 and 30 day streak, goal set, goal hit, budget set). Badges is kept on the phone, not on the server, and carry no date, so the phone stamps the day it first sees each one (first look counts as old news). Sorting, tracking, recap and share badges need counts Home does not load, so they do not make a Proud day yet.
+- Payday uses the existing `detectSalary` (a large deposit, categorised Salary or at least half of stated income, or at least 30,000). It can call a large non-salary deposit payday.
+- The avatar does not follow the account to a new device (still AsyncStorage per account).
+- Board shows locked "sunglasses unlock at a streak" (A5): not in this round, not built. Onboarding board has no big preview; one was added so Shuffle shows its result.
+- Tab label is "Background" (the board's "Back" is truncated).
+
+**Art: drawn vs what a designer should replace**
+- All parts above are drawn and were checked in a rendered contact sheet (all moods on a light and a deepest skin tone, every hair, headwear, outfit, extra, the eight looks). I would still ask a designer to redo: the **gele** (a single fan wing, reads as a headwrap with a bow at small sizes), the **hijab** (one flat drape, no folds), **locs** (stroke-drawn, uniform), **Ankara print** (a handful of dots and diamonds, not a real wax print) and the **stubble** (a faint overlay). Mood differences are small at 36 px in the builder row; they read at 48 px and up.
+- Not drawn: other facial hair shapes, more headwear (kufi, durag, turban), more outfits (agbada, school uniform, NYSC), glasses shapes.
+
+**Checks**: `npx tsc --noEmit` clean; `expo lint` 0 errors (11 old warnings, none new); contrast audit 486 passed on Dark, Light and Teal (14 new rows per theme); `avatar-mood.test.ts` 67 passed; `onboarding-flow.test.ts` and `profile-view.test.ts` updated and green. No emoji, em dash or "Transfer" in new copy. Reduce motion: the avatar and moods are still art, with no animation added.
+**Not done**: screenshots on a real phone in Dark, Light and Teal (nothing has run on a device); the builder and Home flow were type-checked and the art rendered in a browser, but the screens themselves were not run. No push, no EAS build, no OTA.

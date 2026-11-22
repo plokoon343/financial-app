@@ -53,6 +53,9 @@ const compliance = require('./lib/compliance');
 const { brandFor } = require('./lib/subscriptionBrands');
 const nudges = require('./lib/nudges');
 const journey = require('./lib/journey');
+const insightCalendar = require('./lib/insightCalendar');
+const insightCompare = require('./lib/insightCompare');
+const pushLedger = require('./lib/pushLedger');
 const { homeSummary, safeToSpendFor, lagosCalendarDate } = require('./lib/homeSummary');
 const trackingSummary = require('./lib/trackingSummary');
 const promo = require('./lib/promo');
@@ -422,7 +425,15 @@ const userSchema = new mongoose.Schema({
   birthdayMonth: { type: Number, min: 1, max: 12 },
   birthdayEmails: { type: Boolean, default: true },
   birthdayEmailYear: { type: Number, default: 0 }, // the year the email last went out
-  weeklyInsightWeek: { type: String, default: '' }, // Sunday (Lagos date) the weekly insight push last went out
+  weeklyInsightWeek: { type: String, default: '' }, // retired in Round 13 Part C (the insight calendar keeps insightPushed); left so old rows load
+  // Round 13 Part C, insights on a schedule. insightDaily: the 8 pm daily line, OFF unless the person turns it on.
+  // insightFeedback: { [type]: { useful, notForMe } }, two "Not for me" hides a type. insightSeen: the weekly and
+  // monthly period the person last opened (drives the dot on the Insights tab). insightPushed: { [type]: period }
+  // of what was last pushed, so an occasion goes out once.
+  insightDaily:    { type: Boolean, default: false },
+  insightFeedback: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+  insightSeen:     { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+  insightPushed:   { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
   // Onboarding: the banks and wallets the user said they use (registry codes), plus
   // any typed under 'Other'. Drives the 'banks to connect' checklist on Home.
   banksUsed:   { type: [String], default: [] },
@@ -5028,7 +5039,7 @@ app.get('/api/insights/feed', auth, async (req, res) => {
   try {
     const insights = insightFeed.buildFeed(await insightRows(req.user._id), new Date(), {
       otherReadCardLastShownMonth: req.user.otherReadCardLastShownMonth || null,
-    });
+    }).filter((i) => !insightCalendar.isHidden(req.user.insightFeedback, i.kind));
     // 5.1 rule 6: mark it shown only once it is actually about to reach the user,
     // same "decide, then persist" split the pure builder's own comment describes.
     const shownThisMonth = insights.find((i) => i.kind === 'other');
@@ -5046,6 +5057,65 @@ app.get('/api/insights/lines', auth, async (req, res) => {
     const rows = await insightRows(req.user._id);
     res.json({ money: insightFeed.moneyLine(rows), forecast: insightFeed.forecastLine(rows) });
   } catch (e) { console.error('[insights/lines]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+// ── Insights on a schedule (Round 13 Part C) ──
+// The calendar is decided ON DEMAND from the clock and the person's own rows, so it never depends on
+// a job having run. The hourly job (runInsightCalendarPush) only adds the push, inside each item's window.
+async function calendarContext(u, now) {
+  const [txns, bills, subs] = await Promise.all([
+    Transaction.find({ userId: u._id, date: { $gte: new Date(now.getTime() - 130 * 86400000) }, type: { $in: ['income', 'expense'] } }, { date: 1, amount: 1, type: 1, category: 1, description: 1 }).lean(),
+    RecurringBill.find({ userId: u._id, status: 'active' }, { amount: 1, nextDue: 1, status: 1 }).lean(),
+    Subscription.find({ userId: u._id, status: 'active' }, { cost: 1, nextPayment: 1, status: 1 }).lean(),
+  ]);
+  return { now, txns, bills, subs, user: { monthlyIncome: u.monthlyIncome || 0, incomeProfile: u.incomeProfile || '' } };
+}
+const calendarItemOut = (i) => ({ id: i.id, type: i.type, kind: i.kind, periodKey: i.periodKey, title: i.title, text: i.body, body: i.body, route: i.route, tone: i.tone, nextStep: i.nextStep, data: i.data });
+app.get('/api/insights/calendar', auth, async (req, res) => {
+  try {
+    const now = new Date();
+    const u = req.user;
+    const items = insightCalendar.openItems(await calendarContext(u, now), { dailyOptIn: u.insightDaily === true, feedback: u.insightFeedback });
+    const seen = u.insightSeen || {};
+    // The dot: a weekly or monthly insight that is open and that this person has not opened yet.
+    const dot = items.some((i) => (i.type === 'weekly' || i.type === 'monthly') && seen[i.type] !== i.periodKey);
+    res.json({ items: items.map(calendarItemOut), dot, hidden: insightCalendar.hiddenTypes(u.insightFeedback), dailyOptIn: u.insightDaily === true });
+  } catch (e) { console.error('[insights/calendar]', e.message); res.json({ items: [], dot: false, hidden: [], dailyOptIn: false }); }
+});
+// Opening the Insights tab clears the dot: remember the weekly and monthly period that is open now.
+app.post('/api/insights/seen', auth, async (req, res) => {
+  try {
+    const items = insightCalendar.openItems(await calendarContext(req.user, new Date()), { dailyOptIn: req.user.insightDaily === true, feedback: req.user.insightFeedback });
+    const set = {};
+    for (const i of items) if (i.type === 'weekly' || i.type === 'monthly') set[`insightSeen.${i.type}`] = i.periodKey;
+    if (Object.keys(set).length) await User.updateOne({ _id: req.user._id }, { $set: set });
+    res.json({ ok: true });
+  } catch (e) { console.error('[insights/seen]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+// "Useful" and "Not for me" on an insight card. Two "Not for me" on one type hides that type everywhere
+// (card, feed and push). Showing it again is the DELETE below.
+app.post('/api/insights/feedback', auth, async (req, res) => {
+  try {
+    const type = String((req.body || {}).type || ''), verdict = String((req.body || {}).verdict || '');
+    if (!insightCalendar.applyFeedback({}, type, verdict)) return res.status(400).json({ message: 'Bad request' });
+    const field = verdict === 'useful' ? 'useful' : 'notForMe';
+    const u = await User.findByIdAndUpdate(req.user._id, { $inc: { [`insightFeedback.${type}.${field}`]: 1 } }, { new: true }).select('insightFeedback').lean();
+    res.json({ hidden: insightCalendar.hiddenTypes(u && u.insightFeedback) });
+  } catch (e) { console.error('[insights/feedback]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+app.delete('/api/insights/feedback/:type', auth, async (req, res) => {
+  try {
+    if (!insightCalendar.FEEDBACK_TYPES.includes(req.params.type)) return res.status(400).json({ message: 'Bad request' });
+    const u = await User.findByIdAndUpdate(req.user._id, { $unset: { [`insightFeedback.${req.params.type}`]: '' } }, { new: true }).select('insightFeedback').lean();
+    res.json({ hidden: insightCalendar.hiddenTypes(u && u.insightFeedback) });
+  } catch (e) { console.error('[insights/feedback/delete]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+// Comparisons with the person's own history only: this period vs last, vs their 3-month average, weekday vs weekend.
+app.get('/api/insights/compare', auth, async (req, res) => {
+  try {
+    if (insightCalendar.isHidden(req.user.insightFeedback, 'compare')) return res.json({ comparisons: [] });
+    const window = req.query.window === 'week' ? 'week' : 'month';
+    res.json({ comparisons: insightCompare.allComparisons(await insightRows(req.user._id, 130), new Date(), window) });
+  } catch (e) { console.error('[insights/compare]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 app.get('/api/transactions/:id/context', auth, async (req, res) => {
   try {
@@ -5089,30 +5159,45 @@ app.post('/api/events', auth, async (req, res) => {
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
 
-// Sunday 6 pm (Lagos) push: "Your week in money: Food took 38%, transport is down 12%."
-// Once per user per Sunday, outside quiet hours, only if the Spending notification
-// switch is on and the week has enough rows. Percentages only, so Hide amounts holds.
-async function runWeeklyInsightPush(now = new Date()) {
-  const L = nudges.lagos(now);
-  const lagosNow = new Date(now.getTime() + 3600000);
-  if (lagosNow.getUTCDay() !== 0 || lagosNow.getUTCHours() < 18 || lagosNow.getUTCHours() >= 22) return { skipped: 'not Sunday evening' };
-  const week = lagosNow.toISOString().slice(0, 10);
-  const users = await User.find({ 'pushTokens.0': { $exists: true }, weeklyInsightWeek: { $ne: week }, 'nudgePrefs.spending': { $ne: false } }).select('_id pushTokens').lean();
+// The scheduled insight PUSH (Round 13 Part C). The cards need no job (see /api/insights/calendar); this
+// only adds the push, from the hourly run, inside each item's one window (slot hour to 10 pm that day,
+// a salary credit's first 24 h). No run in the window means no push, and the card is still there.
+// It claims the app-wide PushDay ledger like every other engagement push (one a day, quiet hours reused
+// from the journey) and carries no amounts, so Hide amounts holds on the lock screen.
+async function runInsightCalendarPush(now = new Date()) {
+  const want = insightCalendar.wantsAnyone(now);
+  if (!want.clock.length && !want.events) return { skipped: 'nothing due this hour' };
+  if (journey.inQuiet(nudges.lagos(now).hour, null)) return { skipped: 'quiet hours' };
+  const base = { 'pushTokens.0': { $exists: true }, 'nudgePrefs.recap': { $ne: false } };
+  // Weekly, monthly and mid-month windows apply to everyone with the switch on. Otherwise only people with a
+  // credit in the last 24 h (payday, good day) or who opted in to the daily line are worth reading rows for.
+  const timed = want.clock.some((t) => t !== 'daily');
+  let filter = base;
+  if (!timed) {
+    const recent = await Transaction.distinct('userId', { type: 'income', date: { $gte: new Date(now.getTime() - 24 * 3600000) } });
+    const or = [];
+    if (recent.length) or.push({ _id: { $in: recent } });
+    if (want.clock.includes('daily')) or.push({ insightDaily: true });
+    if (!or.length) return { skipped: 'no one to check' };
+    filter = { ...base, $or: or };
+  }
+  const users = await User.find(filter).select('_id email pushTokens notifQuietFrom notifQuietTo monthlyIncome incomeProfile insightDaily insightFeedback insightPushed').lean();
   let sent = 0;
   for (const u of users) {
+    if (txnNotify.isTestAccount(u)) continue;
     try {
-      if (await pushedToday(u._id, now)) continue;   // another push already used today's one; try again later in the window
-      const claimed = await User.updateOne({ _id: u._id, weeklyInsightWeek: { $ne: week } }, { $set: { weeklyInsightWeek: week } });
-      if (!claimed.modifiedCount) continue;
-      const line = insightFeed.weeklyLine(await insightRows(u._id, 20), now);
-      if (!line) continue;
-      if (!(await claimPush(u._id, now, 'weekly_insight'))) continue;
-      await sendExpoPush(u.pushTokens, { title: 'Your week in money', body: line, data: { type: 'weekly_insight', nav: '/insights' } });
-      await createNotification(u._id, { type: 'info', title: 'Your week in money', message: line, link: '/insights', dedupeKey: `weekly-insight:${week}` }).catch(() => {});
+      if (await pushedToday(u._id, now)) continue;
+      const items = insightCalendar.openItems(await calendarContext(u, now), { dailyOptIn: u.insightDaily === true, feedback: u.insightFeedback });
+      const it = insightCalendar.pickPush(items, { now, quiet: txnNotify.quietOf(u), pushed: u.insightPushed || {} });
+      if (!it) continue;
+      if (!(await claimPush(u._id, now, `insight:${it.type}`))) continue;
+      await User.updateOne({ _id: u._id }, { $set: { [`insightPushed.${it.type}`]: it.periodKey } });
+      await sendExpoPush(u.pushTokens, { title: it.title, body: it.body, data: { type: `insight_${it.type}`, nav: it.route } });
+      await createNotification(u._id, { type: 'info', title: it.title, message: it.body, link: it.route, dedupeKey: `insight:${it.type}:${it.periodKey}` }).catch(() => {});
       sent += 1;
-    } catch (e) { console.error('[weekly-insight]', String(u._id), e.message); }
+    } catch (e) { console.error('[insight-calendar]', String(u._id), e.message); }
   }
-  return { users: users.length, sent, month: L.monthKey };
+  return { users: users.length, sent };
 }
 
 // Recap release config - clients read this to know which recaps are "dropped".
@@ -10296,6 +10381,8 @@ const pushSettingsOut = (u) => ({
   newTransactions: txnNotify.modeOf(u),
   quietFrom: txnNotify.quietOf(u).from,
   quietTo: txnNotify.quietOf(u).to,
+  insightDaily: u.insightDaily === true,
+  hiddenInsights: insightCalendar.hiddenTypes(u.insightFeedback),
 });
 app.get('/api/push/settings', auth, (req, res) => res.json(pushSettingsOut(req.user)));
 app.post('/api/push/settings', auth, async (req, res) => {
@@ -10308,6 +10395,7 @@ app.post('/api/push/settings', auth, async (req, res) => {
     }
     if (typeof b.showAmounts === 'boolean') { set.showAmountsInNotifications = b.showAmounts; set.notifAmountsChosen = true; }
     if (typeof b.hideAmounts === 'boolean') set.hideAmounts = b.hideAmounts;
+    if (typeof b.insightDaily === 'boolean') set.insightDaily = b.insightDaily;
     if (b.newTransactions !== undefined) {
       if (!txnNotify.MODES.includes(b.newTransactions)) return res.status(400).json({ message: 'Choose every time, daily summary or off.' });
       set.newTxnNotify = b.newTransactions;
@@ -10375,11 +10463,13 @@ async function nudgeSnapshot(u, now) {
   };
 }
 
+const CALENDAR_OWNED = new Set(['weekly_recap', 'month_start', 'payday_detected']);
 // One user: pick at most one nudge, send it, log it. Returns the log row or null.
 async function nudgeUser(u, copy, now) {
   const log = await NudgeLog.find({ userId: u._id, sentAt: { $gte: new Date(now.getTime() - 45 * 86400000) } }, { trigger: 1, key: 1, sentAt: 1, variantId: 1 }).sort({ sentAt: -1 }).lean();
   const snap = await nudgeSnapshot(u, now);
-  const chosen = nudges.select(nudges.evaluate(snap, now), { log, prefs: u.nudgePrefs || {}, copy, now, quiet: txnNotify.quietOf(u) });
+  // The insight calendar owns the weekly recap, the new-month note and the payday read (one message each, once).
+  const chosen = nudges.select(nudges.evaluate(snap, now).filter((c) => !CALENDAR_OWNED.has(c.trigger)), { log, prefs: u.nudgePrefs || {}, copy, now, quiet: txnNotify.quietOf(u) });
   if (!chosen) return null;
   const spec = copy[chosen.trigger];
   const complete = chosen.trigger === 'goal_progress' && chosen.vars.pct === 100;
@@ -10470,10 +10560,8 @@ const pushDaySchema = new mongoose.Schema({
 pushDaySchema.index({ userId: 1, day: 1 }, { unique: true });
 const PushDay = mongoose.model('PushDay', pushDaySchema);
 // true if this push now owns the day, false if another already did.
-async function claimPush(userId, now, source) {
-  try { await PushDay.create({ userId, day: nudges.lagosDay(now), source, sentAt: now }); return true; }
-  catch (e) { if (e && e.code === 11000) return false; throw e; }
-}
+const pushDayStore = { insert: (row) => PushDay.create(row) };
+const claimPush = (userId, now, source) => pushLedger.claim(pushDayStore, userId, nudges.lagosDay(now), source, now);
 const pushedToday = async (userId, now) => !!(await PushDay.exists({ userId, day: nudges.lagosDay(now) }));
 
 const journeyConfigSchema = new mongoose.Schema({
@@ -10678,6 +10766,8 @@ async function runNudgesJob(now = new Date()) {
   try {
     // The planned first-month moment goes first; whoever it pushes has used today's one push.
     await runJourneyPush(now).then((r) => r && r.sent && console.log('[journey/push]', r)).catch((e) => console.error('[journey/push]', e.message));
+    // Scheduled insights next (weekly, monthly, mid-month, payday, good day, opt-in daily): the same one-a-day ledger.
+    await runInsightCalendarPush(now).then((r) => r && r.sent && console.log('[insight-calendar]', r)).catch((e) => console.error('[insight-calendar]', e.message));
     await runJourneyEmails(now).then((r) => r && r.sent && console.log('[journey/email]', r)).catch((e) => console.error('[journey/email]', e.message));
     const copy = await nudgeCopy();
     const users = await User.find({ 'pushTokens.0': { $exists: true } }).select('_id email pushTokens nudgePrefs showAmountsInNotifications hideAmounts notifQuietFrom notifQuietTo createdAt lastActiveAt lastLogin').lean();
@@ -10763,7 +10853,6 @@ app.post(['/api/cron/nudges', '/api/cron/insights'], async (req, res) => {
   res.status(202).json({ ok: true });
   reconcileBillPayments().catch((e) => console.error('[cron/nudges] billpay', e.message));
   runBirthdayEmails(at).then((r) => r && r.sent && console.log('[birthday]', r)).catch((e) => console.error('[birthday]', e.message));
-  runWeeklyInsightPush(at).then((r) => r && r.sent && console.log('[weekly-insight]', r)).catch((e) => console.error('[weekly-insight]', e.message));
   runNudgesJob(at).then((r) => console.log('[cron/nudges]', r)).catch((e) => console.error('[cron/nudges]', e.message));
   maybeSendWeeklyReport(new Date()).then((r) => r && console.log('[weekly-report]', r)).catch((e) => console.error('[weekly-report]', e.message));
   expireOldHolds(at).then((r) => r.dropped && console.log('[holds/expire]', r)).catch((e) => console.error('[holds/expire]', e.message));

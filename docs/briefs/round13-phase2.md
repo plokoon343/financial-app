@@ -250,3 +250,29 @@ Settings: Notifications now has the "Daily line at 8 pm" switch (off by default)
 - Scheduled copy is in code (`lib/insightCalendar.js`), not editable from the admin yet (Part F).
 - A9 from Part B (avatar as the notification large icon) is still not done.
 - No push, no EAS build, no OTA, nothing run against production. Parts D to H not started.
+
+## Part D progress note (22 Nov 2026)
+
+Built in both repos, one commit each. The Money search and context lines are drawn from the existing Money screen, so no new board was needed; the design canvas was not re-opened for this part.
+
+**What each line reads from**
+- **One merchant key, stamped by the server.** `backend/lib/rowIdentity.js` stamps every row of `GET /api/transactions` with `merchantKey`, `merchantName` and `personName`. The key is `merchantKey.merchantGroupKey`: the catalogue brand slug when the narration matches any catalogue entry (subscription or shop, so Chowdeck as well as Netflix), else `deriveCategoryKey`, the categoriser's own key. The phone has no matching rule of its own. `subscriptionKey` was not enough on its own: it only knows subscription brands, so a shop like Chowdeck would not have collapsed.
+- **Person test.** `personName` is set only when `personName.isPlausiblePerson` says yes (and the name is not the account holder's). A bank or shop gets a merchant key or nothing, never `personName`. A person row carries no merchant key.
+- **Money, "3 Chowdeck orders this week"** (`src/lib/contextLines.ts`, `moneyContextLine`): expense rows with a key in the last 7 days (today and the 6 before, device time), grouped by `merchantKey`, top merchant with 3 or more. Noun is orders for Food, rides for Transport, else payments. Shown on the current month only, hidden while searching.
+- **Transaction detail, "4th time this month at Chowdeck":** the server's `insightFeed.contextLine`, which already existed. It now counts by `merchantGroupKey` (it used raw `deriveCategoryKey`, so variants split) and the wording changed from "Your 4th X this month." Counts are within the Lagos calendar month and exclude Transfer, Sent to people and Other. Absent for a first visit.
+- **Bills, "Up 500 from last time"** (`billChange`): the bill's amount against the latest expense to the same `merchantKey` inside 45 days (monthly) or 400 days (yearly). `GET /api/bills` now adds `merchantKey` from the bill name. Absent when there is no matching payment, no difference, the bill is paused, or the bill name does not key like the payment narration (a bill called "Rent" will not match "Transfer to Landlord Obi"). That miss is deliberate: absent beats guessed. The amount is drawn through `useMoney()`, so hide mode masks it.
+- Rows cached on the phone before this build have no key, so no line and no group is made for them until the next fetch. Correct or absent.
+
+**How search is scoped** (`src/lib/moneySearch.ts`, `MoneySearchResults.tsx`)
+- Over the period in view (the month pill now stays on screen while searching). Chips and the filter sheet are not applied during search, because they are hidden while searching and an invisible filter would make numbers differ. Internal moves and failed rows are never results, same as the list.
+- Results: Merchants (name, count, money out or in, a 6-bar trend of the period), People, Categories, up to five each, above the matching transactions. A merchant is also found by the words of any of its rows, so "n flx" finds Netflix.
+- **Agreement with Money.** Every total is `totalsOf` over the group's rows, the same function that draws the Money in and Money out tiles. Tapping a result narrows Money to exactly those rows (`inFocus`), so the tiles show the same figure. A test proves it. They can only disagree if someone changes one of the two code paths, and the test would fail.
+- **Differs from the previous behaviour:** search used to run over all time ("All time" eyebrow, month grouping). The brief says the period in view, so it now does, and groups by day. Switch the month pill to search another month.
+
+**Not matched to the board / not done**
+- The board's exact result-row look was not available to compare; it follows the Round 12 Money tiles and Round 11 row style (LogoTile, IconTile, card surface).
+- The detail line count is the server's (Lagos month), the Money line is device time; both are WAT for Nigerian users but could differ for a user abroad.
+- The trend bars are drawn without animation, so reduce motion needs no still version.
+- No screenshots on a device (nothing from these rounds has run on one). No push, no EAS build, no OTA.
+
+**Checks:** mobile `npx tsc --noEmit` clean; `expo lint` 0 errors (11 old warnings); contrast audit 556 passed on Dark, Light and Teal (7 new rows per theme); `scripts/context-search.test.ts` 35 passed (counts, variants as one merchant, people, agreement with the tiles, bill line edge cases); `money-view.test.ts` 62 passed. Backend `npm test` 77/77 files, including new `rowIdentity.test.js` and variant cases in `insightFeed.test.js`. No emoji, em dash or "Transfer" row title in the new copy.

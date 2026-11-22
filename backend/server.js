@@ -64,7 +64,8 @@ const plans = require('./lib/plans');
 const studentLib = require('./lib/student');
 const welcomeEmails = require('./lib/welcomeEmails');
 const { bankMethods } = require('./lib/bankMethods');
-const { deriveCategoryKey, subscriptionKey } = require('./lib/merchantKey');
+const { deriveCategoryKey, subscriptionKey, merchantGroupKey } = require('./lib/merchantKey');
+const { stampIdentity } = require('./lib/rowIdentity');
 const subscriptionSignals = require('./lib/subscriptionSignals');
 const regularPaymentsLib = require('./lib/regularPayments');
 const { electricityRhythm, dueSoon: electricityDueSoon } = require('./lib/electricityRhythm');
@@ -4133,6 +4134,9 @@ app.get('/api/transactions', auth, async (req, res) => {
       t.cleanName = cleanName({ raw: t.description, type: t.type, userRule, learnedMerchant }).name;
       t.categoryName = displayNameFor(t.category, req.user.categoryRenames);
     }
+    // Round 13 Part D: merchantKey / merchantName / personName, so context lines and Money
+    // search group on the server's own merchant key and person test (lib/rowIdentity.js).
+    stampIdentity(transactions, req.user.name);
     res.json(transactions);
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -5291,7 +5295,8 @@ app.post('/api/goals/:id/withdraw', auth, async (req, res) => {
 app.get('/api/bills', auth, async (req, res) => {
   try {
     const bills = await RecurringBill.find({ userId: req.user._id }).sort({ nextDue: 1 });
-    res.json(bills);
+    // Round 13 Part D: the key a bill's "up 500 from last time" line matches payments on.
+    res.json(bills.map((b) => ({ ...b.toObject(), merchantKey: merchantGroupKey(b.name) })));
   } catch (error) { res.status(500).json({ message: 'Server error' }); }
 });
 app.post('/api/bills', auth, async (req, res) => {

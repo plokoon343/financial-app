@@ -6,7 +6,7 @@
 // any move between the user's own accounts is never talked about.
 // Percentages and counts only, so the lines are safe with Hide amounts on.
 
-const { deriveCategoryKey } = require('./merchantKey');
+const { deriveCategoryKey, merchantGroupKey, merchantGroupLabel } = require('./merchantKey');
 const { shouldShowOtherReadCard, otherReadCardCopy } = require('./categoryOps');
 
 const DAY = 86400000;
@@ -156,16 +156,19 @@ function forecastLine(txns, now = new Date()) {
 }
 
 // Detail: "Your 4th Chicken Republic this month" for an expense seen at least twice.
+// Round 13 Part D: rows are grouped by merchantGroupKey (the catalogue brand, else the
+// categoriser's own key), so "NETFLIX.COM LAGOS NG" and "N FLX" are one merchant.
 function contextLine(txn, monthTxns) {
   if (!txn || txn.type !== 'expense' || SKIP_CATEGORIES.has(txn.category)) return null;
-  const name = merchantName(txn.description);
-  if (!name) return null;
+  const key = merchantGroupKey(txn.description);
+  const name = merchantGroupLabel(txn.description);
+  if (!key || !name) return null;
   const same = monthTxns
-    .filter((t) => t.type === 'expense' && merchantName(t.description) === name && lagosMonth(t.date) === lagosMonth(txn.date))
+    .filter((t) => t.type === 'expense' && !SKIP_CATEGORIES.has(t.category) && merchantGroupKey(t.description) === key && lagosMonth(t.date) === lagosMonth(txn.date))
     .sort((a, b) => new Date(a.date) - new Date(b.date) || String(a._id).localeCompare(String(b._id)));
   const idx = same.findIndex((t) => String(t._id) === String(txn._id));
   if (same.length < 2 || idx < 1) return null;
-  return `Your ${ordinal(idx + 1)} ${name} this month.`;
+  return `${upper(ordinal(idx + 1))} time this month at ${name}.`;
 }
 
 module.exports = { buildFeed, moneyLine, weeklyLine, forecastLine, contextLine, merchantName };

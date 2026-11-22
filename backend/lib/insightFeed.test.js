@@ -41,10 +41,28 @@ check('weekly line hidden with a thin prior week', weeklyLine(wk.slice(2), NOW) 
 
 // Context
 const t4 = month[3];
-check('context 4th visit', contextLine(t4, month) === 'Your 4th Chicken Republic this month.');
+check('context 4th visit', contextLine(t4, month) === '4th time this month at Chicken Republic.');
 check('context none for first visit', contextLine(month[0], month) === null);
 check('context none for transfers', contextLine(month[10], month) === null);
 check('ordinals', contextLine({ ...t4 }, month).includes('4th'));
+
+// Round 13 Part D: spelling variants are one merchant, and the count is exact
+const nf = [
+  e('2026-10-03', 4500, 'Entertainment', 'NETFLIX.COM LAGOS NG'),
+  e('2026-10-10', 4500, 'Entertainment', 'POSWEB PURCHASE N FLX AMSTERDAM'),
+  e('2026-10-17', 4500, 'Entertainment', 'WEB PAY NFLX'),
+  e('2026-10-20', 4500, 'Entertainment', 'NETFLIX.COM LAGOS NG'),
+  e('2026-09-28', 4500, 'Entertainment', 'NETFLIX.COM LAGOS NG'), // last month: not counted
+];
+check('variants count as one merchant (3rd)', contextLine(nf[2], nf) === '3rd time this month at Netflix.');
+check('variants count as one merchant (4th)', contextLine(nf[3], nf) === '4th time this month at Netflix.');
+check('a first visit says nothing', contextLine(nf[0], nf) === null);
+check('last month is not counted into this month', contextLine(nf[4], nf) === null);
+const cd = [
+  e('2026-10-03', 3000, 'Food', 'CHOWDECK LAGOS'), e('2026-10-04', 3000, 'Food', 'Paystack*Chowdeck'),
+];
+check('shop merchants group by catalogue too', contextLine(cd[1], cd) === '2nd time this month at Chowdeck.');
+check('a person transfer never gets a line', contextLine(e('2026-10-05', 5000, 'Sent to people', 'TRANSFER TO ADA OBI'), cd) === null);
 
 // Money line and forecast
 check('money line exists for a full month', !!moneyLine(month, NOW));

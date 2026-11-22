@@ -17,6 +17,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 const insightFeed = require('./lib/insightFeed');
 const { fingerprint, matchScore, splitDuplicates, MERGE, PROBABLE: PROBABLE_DUP } = require('./lib/dedupe');
+const queuedWrites = require('./lib/queuedWrites');
 const { detectTransfers, scorePair, routeKey } = require('./lib/internalTransfers');
 const { classifyKind } = require('./lib/txnKinds');
 const ignoredRows = require('./lib/ignoredRows');
@@ -674,6 +675,7 @@ const transactionSchema = new mongoose.Schema({
   feeFor: { type: String, default: '' },
   parseId:         { type: String, default: '' },   // ties the saved row to its parse
   dedupeGroupId:   { type: String, default: '' },   // shared with a merged auto-forward twin
+  clientRef:       { type: String, default: '' },   // Round 14 Part H: the phone's id for a queued manual entry, so a retried send never adds a second row
   // ── Round 6, Block 2b (brief 3.4 to 3.6): links, provenance and undo ───────
   // Every LINK this transaction is part of, on both sides, so Transaction detail
   // can explain itself without a second query and the user can undo any of it.
@@ -765,6 +767,7 @@ transactionSchema.index({ userId: 1, importBatch: 1 });
 transactionSchema.index({ userId: 1, type: 1, date: -1 });
 transactionSchema.index({ userId: 1, category: 1 });
 transactionSchema.index({ userId: 1, reference: 1 }, { sparse: true });
+transactionSchema.index({ userId: 1, clientRef: 1 }, { partialFilterExpression: { clientRef: { $gt: '' } } });
 // Never store a channel ("SMS", "Email", "Share") as the bank; record it as the channel.
 transactionSchema.pre('validate', function setChannel() {
   if (!this.channel) this.channel = channelFor({ source: this.source, bank: this.bank });
@@ -4581,6 +4584,27 @@ app.post('/api/transactions', auth, async (req, res) => {
     else if (categoryValue === c.category) categorySource = c.source; // accepted our suggestion as is
   }
   if (!categoryValue) return res.status(400).json({ message: 'All fields required' });
+  // Round 14 Part H: an entry the phone queued while offline. The same entry sent twice (the first
+  // reply was lost) is one row; and an entry for money a bank alert already saved is merged into
+  // that row, by the same rules the alert path uses, instead of being added beside it.
+  const clientRef = String(req.body.clientRef || '').slice(0, 64);
+  let possibleDuplicateOf = null;
+  if (clientRef) {
+    const prior = await Transaction.findOne({ userId: req.user._id, clientRef });
+    if (prior) return res.status(200).json(prior);
+  }
+  if (req.body.queued === true) {
+    const when = new Date(date).getTime();
+    const near = await Transaction.find({ userId: req.user._id, date: { $gte: new Date(when - 2 * 86400000), $lte: new Date(when + 2 * 86400000) } })
+      .select('amount type date bank description source').lean();
+    const v = queuedWrites.queuedCreateVerdict({ amount: Math.abs(amount), type, date, bank: bank || '', description }, near);
+    if (v.verdict === 'merge') {
+      await attachObservation(req.user._id, v.existingId, { amount: Math.abs(amount), type, date, description, bank: bank || '', raw: '' }, 'manual', { step: 4, rule: 'queued-entry' });
+      const kept = await Transaction.findOne({ _id: v.existingId, userId: req.user._id });
+      return res.status(200).json({ ...(kept ? kept.toObject() : {}), merged: true, mergedInto: v.existingId });
+    }
+    if (v.verdict === 'possible') possibleDuplicateOf = v.existingId;
+  }
   // Provenance for a share-sheet confirm (spec §8): stamp source + parse metadata + the
   // account fingerprint so a confirmed shared alert behaves like any imported row.
   const shared = source === 'share';
@@ -4598,6 +4622,7 @@ app.post('/api/transactions', auth, async (req, res) => {
     ...(parseConfidence ? { parseConfidence: String(parseConfidence).slice(0, 8) } : {}),
     ...(parseId ? { parseId: String(parseId).slice(0, 64) } : {}),
     ...(dedupeGroupId ? { dedupeGroupId: String(dedupeGroupId).slice(0, 64) } : {}),
+    ...(clientRef ? { clientRef } : {}),
   });
   await transaction.save();
   rememberCategory(req.user._id, transaction.category, transaction.type === 'income' ? 'income' : 'expense');
@@ -4606,7 +4631,7 @@ app.post('/api/transactions', auth, async (req, res) => {
   if (transaction.type === 'expense') {
     checkBudgetAlert(req.user._id, transaction.category, new Date(transaction.date).toISOString().slice(0, 7));
   }
-  res.status(201).json(transaction);
+  res.status(201).json(possibleDuplicateOf ? { ...transaction.toObject(), possibleDuplicateOf } : transaction);
 });
 // Receipt scanning (Plus). The phone reads the receipt's text on-device and sends only
 // that text: the photo never leaves the phone. The total and date come from the rules
@@ -4644,7 +4669,24 @@ app.put('/api/transactions/:id', auth, async (req, res) => {
     // Round 14 Part F: a split's amount and kind are fixed, or the parts would stop adding up.
     if (txn.type === 'split') return res.status(409).json({ message: 'This payment is split. Undo the split to change it.' });
     if (txn.splitParentId && (req.body.amount !== undefined || req.body.type !== undefined)) return res.status(409).json({ message: 'This is part of a split. Undo the split to change its amount.' });
-    const { date, description, amount, category, type } = req.body;
+    let { date, description, amount, category, type } = req.body;
+    // Round 14 Part H: an edit that waited on the phone says what the person saw (`before`). A field
+    // the server changed since then keeps the server's value and is reported back as a conflict.
+    let conflicts = [];
+    if (req.body.queued === true && req.body.before && typeof req.body.before === 'object') {
+      const r = queuedWrites.resolveQueuedEdit(
+        { date: txn.date, description: txn.description, amount: Math.abs(txn.amount), category: txn.category, type: txn.type, note: txn.note },
+        { date, description, amount, category, type, note: req.body.note },
+        req.body.before,
+      );
+      conflicts = r.conflicts;
+      for (const f of conflicts) { if (f === 'note') delete req.body.note; }
+      if (conflicts.includes('date')) date = undefined;
+      if (conflicts.includes('description')) description = undefined;
+      if (conflicts.includes('amount')) amount = undefined;
+      if (conflicts.includes('category')) category = undefined;
+      if (conflicts.includes('type')) type = undefined;
+    }
     const categoryChanged = category !== undefined && category.trim() !== txn.category;
     // Every correction is logged for learning (personal rules + the weekly report).
     const before = { description: txn.description, category: txn.category, type: txn.type, amount: Math.abs(txn.amount) };
@@ -4681,7 +4723,7 @@ app.put('/api/transactions/:id', auth, async (req, res) => {
       await maybeLinkSubscription(req.user._id, { description: txn.description, amount: txn.amount, category: txn.category, date: txn.date, bankName: txn.bank });
       rememberCategory(req.user._id, txn.category, txn.type === 'income' ? 'income' : 'expense');
     }
-    res.json(txn);
+    res.json(conflicts.length ? { ...txn.toObject(), conflicts } : txn);
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
 
@@ -6524,9 +6566,12 @@ async function ingestAlert(user, parsed, source = 'email') {
   }
   const gte = new Date(when.getTime() - 86400000), lte = new Date(when.getTime() + 86400000);
   const existing = await Transaction.find({ userId: user._id, date: { $gte: gte, $lte: lte } })
-    .select('amount type date bank description').lean();
+    .select('amount type date bank description source').lean();
   const fp = fingerprint({ amount: parsed.amount, type: parsed.type, date: parsed.date, bank: parsed.bank, description: parsed.description });
-  const dupOf = existing.find((e) => matchScore(fp, fingerprint({ amount: e.amount, type: e.type, date: new Date(e.date).toISOString().slice(0, 10), bank: e.bank, description: e.description })) >= MERGE);
+  // Round 14 Part H: a hand entry for the same money (same bank, amount, direction, within 2 days) is
+  // the same payment even when the names differ, so an offline entry that synced first still merges.
+  const dupOf = existing.find((e) => matchScore(fp, fingerprint({ amount: e.amount, type: e.type, date: new Date(e.date).toISOString().slice(0, 10), bank: e.bank, description: e.description })) >= MERGE)
+    || existing.find((e) => queuedWrites.isManualTwin(e, parsed));
   if (dupOf) { await attachObservation(user._id, dupOf._id, parsed, source, { step: 4, rule: 'window' }); return 0; }
   // Round 10, A2: SMS, notification, email, share-confirm and pending-confirm all land
   // here, so the user's rules, contact labels and learned merchants apply on every one of

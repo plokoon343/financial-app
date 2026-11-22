@@ -259,3 +259,291 @@ Built in financial-app (backend) and finpilot-mobile, committed in both, not pus
 **Shape stored for phase 3 (loans, L14, "owed to you").** On each friend row: `shareFor: { name, amountKobo (integer), status: 'open' | 'settled' | 'dropped', createdAt }`, plus the row's own `splitParentId`, `date`, `bank` fields and a negative `amount`. A reminder job can find them with `type: 'friend_share', 'shareFor.status': 'open'`, group by `shareFor.name`, and link to the original through `splitParentId`. The name is free text for now (no contact id), so phase 3 will want to match it against People. Nothing reads these rows yet and nothing creates a reminder.
 
 **Not matching the brief or board.** The brief said hide-mode masking applies to the editor: amounts shown (total, remainder, read-only parts) go through `Amount.tsx`, but the part amount fields are plain text inputs the user types into, so they show digits even in hide mode; Part G's keypad is the place to decide that. A split is only offered on expense rows (a split income makes no sense). Friend name is typed, not picked from People. Up to 12 parts. A split only changes the Money list after the phone refetches; the screen refetches on save.
+
+
+## Part G progress note (everyday polish, 22 Nov 2026)
+
+Built in finpilot-mobile only (no backend change, so no backend tests were needed). Committed there, not pushed, no EAS build, no OTA. `npx tsc --noEmit` clean, `expo lint` 0 errors and 7 warnings (down from 10, none new), contrast audit 639 passed 0 failed, new test scripts all pass: `undo.test.ts` (14 checks), `error-copy.test.ts` (14), `amount-keypad.test.ts` (20), `quick-hide.test.ts` (16). Not run on a device. **Native change: `expo-sensors` is a new native module (face-down setting), so this part cannot ship by OTA and changes the runtime fingerprint. It rides the same EAS build as Part E's widget.**
+
+### 1. Undo (U8)
+
+One mechanism, `lib/undoCore.ts` (pure, tested) wired by `lib/undo.ts` and drawn by `UndoBar`. Two shapes, one snackbar: **deferred** (`undoable`: the screen changes at once, the request waits for the window, Undo cancels it) and **reversible** (`undoableDone`: the request already went because the server answer was needed, Undo sends the opposite). One waiting at a time; starting another or backgrounding the app settles the waiting one. A deferred request that fails puts the screen back and says so.
+
+**The window is now 5 seconds** (`UNDO_WINDOW_MS`, one constant). Round 9 B1.3 had set 10 s "everywhere"; this brief says 5, so I followed the brief and changed the copy that said 10 ("You can undo this for 5 seconds"). If Plo prefers 10 s, change the one constant.
+
+Inventory (what each flow does now):
+
+| Action | Where | Before | Now |
+|---|---|---|---|
+| Sort a row (swipe or select) | Money | deferred undo | deferred undo (unchanged, 5 s) |
+| Sort in Quick look | Quick look | deferred undo | unchanged |
+| Sort a row in the review deck | review-transactions | immediate, no undo | reversible undo ("Sorted") |
+| Change category on detail | transaction | immediate, no undo | reversible undo |
+| Edit a note | transaction, and Money (new) | immediate, no undo | reversible undo ("Note saved") |
+| Always this category (rule creation) | transaction | immediate, no undo | reversible undo: removes the rule and puts this row back |
+| Delete a transaction | transaction | confirm + deferred undo | unchanged |
+| Delete a transaction | add-transaction (edit screen) | confirm, cannot be undone | no confirm, deferred undo |
+| Delete a card in the review deck | review-transactions | immediate | deferred undo |
+| Not mine / ignore | transaction | deferred undo | unchanged |
+| Remove from totals | transaction | deferred undo | unchanged |
+| Delete budget, bill, goal | budget, bills, goals | confirm, immediate | no confirm, deferred undo |
+| Delete a rule | categories-rules | confirm, immediate | no confirm, deferred undo |
+| Delete account, dismiss sender, dismiss or delete subscription, "not a transaction" alert | accounts, subscriptions, alerts-to-check | deferred undo | unchanged |
+| Save a split | split | immediate, only the "Undo split" button with a confirm | reversible undo (calls unsplit); the button stays for later |
+
+**Known limits.** Undoing "Always this category" removes the rule and restores the row you changed, but rows the rule had already moved keep their new category (the server does not return which rows it touched; the snackbar says how many moved). Left on confirm because undo would be misleading or the effect is account wide: delete my account, delete a whole imported statement, unlink a bank, assistant-proposed deletes (they have their own approve step), "mark as transfer" in the review deck.
+
+### 2. Errors with a fix (U9)
+
+**How it works.** The 330 error call sites mostly passed a sentence for what failed ("Could not save your profile.") with no reason and no next step. Rather than rewrite them all by hand, the missing half now comes from the kind of failure, once, in `lib/errorCopy.ts`, used by `errMessage()`:
+
+| Failure | Line added or used | Action |
+|---|---|---|
+| No connection | "No connection. Check your data or Wi-Fi, then try again." | Try again (when the screen can re-run), else Got it |
+| Timed out | "It took too long. Try again." | same |
+| Our fault (5xx) | "That was on our side, not yours. Try again in a minute." (raw "Server error" is never shown) | same |
+| Too many tries (429) | "Too many tries in a short time. Wait a minute, then try again." | same |
+| Signed out (401) | "You were signed out. Sign in again to carry on." | Sign in |
+| Plus needed (402) | "That is part of Automonie Plus. See what it adds." | See Plus |
+| Gone (404) | "... It may have been removed already. Pull down to refresh." | Got it |
+| Server wrote a reason for a 4xx | that sentence stands ("Pick a category first.") | Got it |
+| Anything else | the sentence, plus "Try again." unless it already says what to do | Try again, else Got it |
+
+A trailing "Try again." on a fallback is replaced by the class line, not doubled. `ErrorBanner` now always has one action button (44 px): the screen's own `actions`, or Try again where the screen passed `onRetry` (wired on the 13 page level banners whose error comes from a load: budget, grow, Home, alerts-to-check, bills, cash, connect-bank, goals, history, notifications, owed-to-me, statements, support), or Sign in, See Plus, or Got it (hides the banner until the message changes). Error toasts now carry Sign in or See Plus when that is the fix and stay 5 s instead of 2.6 s.
+
+**Honest limit.** Error toasts without a re-runnable action do not have a Try again button (there is no retry handler at most of the 65 toast sites); their sentence tells the person what to do and tapping dismisses. Wiring a retry into each is the remaining work if wanted. Banner on a form (inside a modal) shows Got it, not Try again, because the right retry there is pressing Save again.
+
+**The audit.** `scripts/error-audit.ts` scans every `toast.error`, `errMessage`, `setError` and failure-style `Alert.alert` call in `src/` (literals and translation keys, resolved against `locales/en.ts`) and prints this table using the same `explain()` the app uses, so it cannot drift. 201 call sites, 175 distinct strings. "New copy" is shown for the offline case; the other cases are the table above. Strings that already said what to do and were not failures are unchanged. 15 validation strings had no next step and were rewritten in the source; their old copy is in the second table. Dynamic strings with `${}` in them were not matched (about a dozen, mostly "Updated N..." style lines). Re-run `npx tsx scripts/error-audit.ts` after any copy change.
+
+Hand rewrites (old to new):
+
+| Where | Old | New |
+|---|---|---|
+| account | Name cannot be empty. | Add your name, then tap Save. |
+| bills | Due day must be between 1 and 31. | Enter a due day between 1 and 31. |
+| import-statement | Nothing to save. | Nothing to save yet. Go back and pick a transaction. |
+| plans, ProPaywall | Payment not completed. If you paid, it may take a moment. | Payment not completed. If you paid, wait a moment, then pull down to refresh. |
+| quick-log | Microphone permission is needed to speak your transaction. | Allow the microphone to speak a transaction, or type it instead. |
+| register | Fill in all fields. | Fill in every field to continue. |
+| register | Password must be at least 8 characters. | Use a password of at least 8 characters. |
+| register | PIN must be exactly 4 digits (or leave it blank). | Enter exactly 4 digits for your PIN, or leave it blank. |
+| settings-beta | Please write a little more. | Write a little more, then send. |
+| share-confirm | Is this money in or money out? | Choose money in or money out to continue. |
+| shared | Split between at least two people | Pick at least two people to split between. |
+| sms-import (locale) | Your clipboard is empty. Copy your bank alert(s) first. | Your clipboard is empty. Copy a bank alert, then tap Paste again. |
+| sms-import (locale) | SMS scanning is only available on Android. | SMS scanning works on Android only. Paste your alerts instead. |
+| sms-import (locale) | Permission not granted. You can still paste alerts manually. | Permission not granted. Paste your alerts instead, or allow SMS in your phone settings. |
+| sms-import (locale) | SMS scanning is not available on this device. | SMS scanning is not available on this phone. Paste your alerts instead. |
+| UndoBar | That didn't go through, so it's back. | That did not go through, so it is back as it was. Do it again when you are online. |
+
+Full table (distinct strings, new copy shown for the offline case):
+
+| Where | Old copy | New copy (when offline) | Action |
+|---|---|---|---|
+| app/(tabs)/budget.tsx:61 | Could not load budgets. | Could not load budgets. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/(tabs)/budget.tsx:106 | Pick a category. | Pick a category. | says what to do |
+| app/(tabs)/budget.tsx:107 | Enter a valid amount. | Enter a valid amount. | says what to do |
+| app/(tabs)/budget.tsx:117 | Could not save the budget. | Could not save the budget. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/(tabs)/budget.tsx:142 | Could not copy last month’s budgets. | Could not copy last month’s budgets. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/(tabs)/budget.tsx:157 | Could not set up the corper budget. | Could not set up the corper budget. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/(tabs)/grow.tsx:83 | Could not load your plan. | Could not load your plan. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/(tabs)/index.tsx:256 | Can’t load right now. Pull down to try again. | Can’t load right now. Pull down to try again. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/account.tsx:43 | Add your name, then tap Save. | Add your name, then tap Save. | says what to do |
+| app/account.tsx:58 | Could not save your profile. | Could not save your profile. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:95 | Could not load your accounts. | Could not load your accounts. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:113 | Could not tag that sender. | Could not tag that sender. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:131 | Give the account a name first | Give the account a name first | says what to do |
+| app/accounts.tsx:138 | Could not save that name. | Could not save that name. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:147 | Could not change the type. | Could not change the type. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:152 | Pick the bank first | Pick the bank first | says what to do |
+| app/accounts.tsx:164 | Could not add that account. | Could not add that account. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:186 | Could not update that account. | Could not update that account. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/accounts.tsx:231 | Could not merge those accounts. | Could not merge those accounts. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/actions.tsx:110 | Could not load your quick look. | Could not load your quick look. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/actions.tsx:172 | That answer did not save. Try it again. | That answer did not save. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/add-transaction.tsx:103 | Could not save the transaction. | Could not save the transaction. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/add-transaction.tsx:127 | Could not update the transfer. | Could not update the transfer. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/add-transaction.tsx:143 | Could not delete the transaction. | Could not delete the transaction. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/alerts-to-check.tsx:53 | Could not load these alerts. | Could not load these alerts. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/alerts-to-check.tsx:72 | That did not work. Try again. | That did not work. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/assistant.tsx:105 | Sorry, something went wrong. Please try again. | Sorry, something went wrong. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/assistant.tsx:137 | I couldn’t read that file. Try a digital PDF, CSV or Excel statement from your bank. | I couldn’t read that file. Try a digital PDF, CSV or Excel statement from your bank. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/assistant.tsx:153 | Could not pick the file. | Could not pick the file. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/assistant.tsx:164 | Import failed. Please try again. | Import failed. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/automatic-tracking.tsx:116 | Could not turn this on. Check your connection and try again. | Could not turn this on. Check your connection and try again. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/automatic-tracking.tsx:125 | Could not turn this off. | Could not turn this off. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/bank-callback.tsx:53 | Could not link your bank. | Could not link your bank. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/bills.tsx:57 | Could not load your bills. | Could not load your bills. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/bills.tsx:77 | Enter a name. | Enter a name. | says what to do |
+| app/bills.tsx:79 | Enter a due day between 1 and 31. | Enter a due day between 1 and 31. | says what to do |
+| app/bills.tsx:88 | Could not add the bill. | Could not add the bill. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/bills.tsx:99 | Could not update the bill. | Could not update the bill. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/birthday.tsx:44 | Could not save your birthday. Try again. | Could not save your birthday. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/cash.tsx:53 | Could not load cash withdrawals. | Could not load cash withdrawals. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/cash.tsx:85 | Could not save. | Could not save. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/cash.tsx:91 | Could not skip. | Could not skip. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/cashflow.tsx:51 | Could not load your forecast. | Could not load your forecast. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/categories-rules.tsx:54 | Could not rename that category. | Could not rename that category. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/categories-rules.tsx:71 | Could not delete that category. | Could not delete that category. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/connect-bank.tsx:44 | Could not load bank settings. | Could not load bank settings. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/connect-bank.tsx:68 | The bank connection timed out. Please try again. | The bank connection timed out. Please try again. | says what to do |
+| app/connect-bank.tsx:69 | Could not open the bank connector. Please try again in a moment. | Could not open the bank connector. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/connect-bank.tsx:90 | Could not sync transactions. | Could not sync transactions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/connect-bank.tsx:107 | Could not disconnect. | Could not disconnect. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/email-forwarding.tsx:51 | Could not make a link. | Could not make a link. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/email-forwarding.tsx:61 | Could not send the email. | Could not send the email. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/email-forwarding.tsx:72 | Could not copy the link. | Could not copy the link. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/email-forwarding.tsx:146 | Could not load your email address. | Could not load your email address. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/email-forwarding.tsx:214 | Could not prepare the filter file. | Could not prepare the filter file. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/email-forwarding.tsx:247 | Could not check right now. | Could not check right now. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/forgot-password.tsx:21 | Enter your email address. | Enter your email address. | says what to do |
+| app/forgot-password.tsx:27 | Could not send the reset email. | Could not send the reset email. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/gmail-notifications.tsx:25 | Update the app to use this. | Update the app to use this. | says what to do |
+| app/gmail-notifications.tsx:33 | Could not turn this on. Try again. | Could not turn this on. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/goals.tsx:56 | Could not load goals. | Could not load goals. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/goals.tsx:66 | Enter a goal name. | Enter a goal name. | says what to do |
+| app/goals.tsx:67 | Enter a valid target amount. | Enter a valid target amount. | says what to do |
+| app/goals.tsx:74 | Could not create the goal. | Could not create the goal. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/goals.tsx:95 | Could not update this goal. | Could not update this goal. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/help.tsx:45 | Could not load help. | Could not load help. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/history.tsx:54 | Could not load your history. | Could not load your history. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/ignored.tsx:44 | Could not put that back. Try again. | Could not put that back. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/import-statement.tsx:117 | Could not read this statement. It may be in a format we don’t support yet, or the file may be damaged. | Could not read this statement. It may be in a format we don’t support yet, or the file may be damaged. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/import-statement.tsx:125 | Enter the PDF password. | Enter the PDF password. | says what to do |
+| app/import-statement.tsx:138 | Nothing to save yet. Go back and pick a transaction. | Nothing to save yet. Go back and pick a transaction. | says what to do |
+| app/import-statement.tsx:151 | Could not import the transactions. | Could not import the transactions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/import-statement.tsx:207 | Could not send it. Try again in a moment. | Could not send it. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/import-statement.tsx:282 | Download the CSV or Excel version from your bank app or internet banking, then upload that instead. | Download the CSV or Excel version from your bank app or internet banking, then upload that instead. | says what to do |
+| app/income-report.tsx:66 | Could not build your report. | Could not build your report. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/income-report.tsx:90 | Could not export the PDF. | Could not export the PDF. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/login.tsx:62 | Google sign-in failed. | Google sign-in failed. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/login.tsx:69 | Fingerprint sign-in failed. | Fingerprint sign-in failed. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/login.tsx:80 | PIN sign-in failed. | PIN sign-in failed. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/login.tsx:87 | Enter your email and password. | Enter your email and password. | says what to do |
+| app/login.tsx:93 | Could not sign in. | Could not sign in. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/login.tsx:100 | Enter the 6-digit code. | Enter the 6-digit code. | says what to do |
+| app/login.tsx:105 | Could not verify the code. | Could not verify the code. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/notifications.tsx:50 | Could not load your notifications. Pull down to try again. | Could not load your notifications. Pull down to try again. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/owed-to-me.tsx:39 | Could not load who owes you. | Could not load who owes you. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/owed-to-me.tsx:58 | Could not write that off. | Could not write that off. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/owed-to-me.tsx:68 | Could not record that. | Could not record that. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/pay-bill.tsx:45 | Could not load bill payments. | Could not load bill payments. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/pay-bill.tsx:49 | Could not load the plans. | Could not load the plans. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/pay-bill.tsx:67 | Could not check that number. | Could not check that number. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/pay-bill.tsx:77 | Could not complete the payment. | Could not complete the payment. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/people.tsx:72 | Could not load your people. | Could not load your people. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/people.tsx:86 | Could not save: try again. | Could not save. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/people.tsx:93 | Rebuild failed. | Rebuild failed. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/plans.tsx:60 | Could not load your plan. Try again. | Could not load your plan. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/plans.tsx:78 | That didn’t work. Try again. | That didn’t work. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/plans.tsx:100 | Payment not completed. If you paid, wait a moment, then pull down to refresh. | Payment not completed. If you paid, wait a moment, then pull down to refresh. | says what to do |
+| app/privacy-centre.tsx:25 | Could not save preference. | Could not save preference. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/privacy-centre.tsx:32 | Export failed | Export failed. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/privacy-centre.tsx:32 | Could not export your transactions. | Could not export your transactions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/quick-log.tsx:45 | Allow the microphone to speak a transaction, or type it instead. | Allow the microphone to speak a transaction, or type it instead. | says what to do |
+| app/quick-log.tsx:72 | Say or type an amount, e.g. "2k bike to school". | Say or type an amount, e.g. "2k bike to school". | says what to do |
+| app/quick-log.tsx:73 | Pick a category for this one. | Pick a category for this one. | says what to do |
+| app/quick-log.tsx:84 | Could not save. Try again. | Could not save. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/register.tsx:49 | Fill in every field to continue. | Fill in every field to continue. | says what to do |
+| app/register.tsx:50 | Enter a valid phone number. | Enter a valid phone number. | says what to do |
+| app/register.tsx:51 | Use a password of at least 8 characters. | Use a password of at least 8 characters. | says what to do |
+| app/register.tsx:52 | Enter exactly 4 digits for your PIN, or leave it blank. | Enter exactly 4 digits for your PIN, or leave it blank. | says what to do |
+| app/register.tsx:59 | Could not create account. | Could not create account. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/review-transactions.tsx:89 | Could not save: will retry on refresh. | Could not save. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/review-transactions.tsx:103 | Could not mark transfer: will retry on refresh. | Could not mark transfer. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/scan-receipt.tsx:50 | Allow the camera to scan a receipt, or choose a photo instead. | Allow the camera to scan a receipt, or choose a photo instead. | says what to do |
+| app/scan-receipt.tsx:68 | We couldn’t read that receipt. Try again with the whole receipt in good light. | We couldn’t read that receipt. Try again with the whole receipt in good light. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/scan-receipt.tsx:93 | Could not save it. Try again. | Could not save it. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/settings-beta.tsx:36 | Could not update. | Could not update. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/settings-beta.tsx:41 | Write a little more, then send. | Write a little more, then send. | says what to do |
+| app/settings-beta.tsx:46 | Could not send. | Could not send. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/settings-security.tsx:49 | Could not save your PIN. | Could not save your PIN. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/settings-security.tsx:65 | Could not change your password. | Could not change your password. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/settings.tsx:71 | Could not delete your account. | Could not delete your account. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/setup.tsx:94 | Could not save that. Try again, or skip it for now. | Could not save that. Try again, or skip it for now. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/share-confirm.tsx:73 | Choose money in or money out to continue. | Choose money in or money out to continue. | says what to do |
+| app/shared.tsx:59 | Enter an amount | Enter an amount | says what to do |
+| app/shared.tsx:60 | Pick at least two people to split between. | Pick at least two people to split between. | says what to do |
+| app/smart-categorize.tsx:50 | Could not load your transactions. | Could not load your transactions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/smart-categorize.tsx:67 | Could not analyse those transactions. | Could not analyse those transactions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/smart-categorize.tsx:78 | Could not look at your spending. | Could not look at your spending. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/smart-categorize.tsx:90 | Could not apply that. | Could not apply that. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/sms-import.tsx:152 | Couldn't find any bank alerts in that. Paste one or more debit/credit alerts. | Couldn't find any bank alerts in that. Paste one or more debit/credit alerts. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/sms-import.tsx:161 | Your clipboard is empty. Copy a bank alert, then tap Paste again. | Your clipboard is empty. Copy a bank alert, then tap Paste again. | says what to do |
+| app/sms-import.tsx:164 | Couldn't find bank alerts in the clipboard. You can edit the text below. | Couldn't find bank alerts in the clipboard. You can edit the text below. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/sms-import.tsx:193 | SMS scanning works on Android only. Paste your alerts instead. | SMS scanning works on Android only. Paste your alerts instead. | says what to do |
+| app/sms-import.tsx:205 | Permission not granted. Paste your alerts instead, or allow SMS in your phone settings. | Permission not granted. Paste your alerts instead, or allow SMS in your phone settings. | says what to do |
+| app/sms-import.tsx:214 | Reading your SMS took too long. Try a narrower period, or paste an alert instead. | Reading your SMS took too long. Try a narrower period, or paste an alert instead. | says what to do |
+| app/sms-import.tsx:218 | Could not read your SMS inbox. | Could not read your SMS inbox. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/sms-import.tsx:229 | No bank alerts found in that period. Try a wider range or paste one manually. | No bank alerts found in that period. Try a wider range or paste one manually. | says what to do |
+| app/sms-import.tsx:248 | Auto-import failed - review below | Auto-import failed - review below. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/sms-import.tsx:260 | SMS scanning is not available on this phone. Paste your alerts instead. | SMS scanning is not available on this phone. Paste your alerts instead. | says what to do |
+| app/split.tsx:99 | Could not save the split. Check your connection and try again. | Could not save the split. Check your connection and try again. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/split.tsx:115 | Could not undo the split. Try again. | Could not undo the split. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/statements.tsx:41 | Could not load imported statements. | Could not load imported statements. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/statements.tsx:62 | Could not delete the statement. | Could not delete the statement. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/subscriptions.tsx:74 | Could not load subscriptions. | Could not load subscriptions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/subscriptions.tsx:89 | Enter a valid cost. | Enter a valid cost. | says what to do |
+| app/subscriptions.tsx:100 | Could not save the subscription. | Could not save the subscription. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/subscriptions.tsx:117 | Could not add. | Could not add. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/subscriptions.tsx:147 | Could not start. | Could not start. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/support.tsx:55 | Could not load your tickets. | Could not load your tickets. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/support.tsx:65 | Enter a subject. | Enter a subject. | says what to do |
+| app/support.tsx:66 | Enter a message. | Enter a message. | says what to do |
+| app/support.tsx:90 | Could not send your message. | Could not send your message. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/transaction.tsx:122 | Could not update category. | Could not update category. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/transaction.tsx:147 | Could not save that rule. | Could not save that rule. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/transaction.tsx:225 | Could not save that note. Try again. | Could not save that note. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/transaction.tsx:232 | Allow the camera to take a receipt photo, or choose one instead. | Allow the camera to take a receipt photo, or choose one instead. | says what to do |
+| app/transaction.tsx:239 | Could not save that photo. Try again. | Could not save that photo. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| app/transaction.tsx:276 | Could not save that. | Could not save that. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/BankPicker.tsx:45 | Could not load the bank list. | Could not load the bank list. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/GoogleButton.tsx:25 | Could not sign in with Google. Try again. | Could not sign in with Google. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/NewBudgetSheet.tsx:61 | Could not save that budget. | Could not save that budget. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/PinModal.tsx:55 | PINs didn't match. Try again. | PINs didn't match. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/ProPaywall.tsx:63 | Could not complete the purchase. | Could not complete the purchase. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/ProPaywall.tsx:81 | Could not complete checkout. | Could not complete checkout. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/ReportProblem.tsx:45 | Could not send. Try again. | Could not send. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/ShareIntentHandler.tsx:35 | Couldn't find a transaction in that. | Couldn't find a transaction in that. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/ShareIntentHandler.tsx:36 | Could not read that share. | Could not read that share. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/ShareSheet.tsx:69 | Could not save it there. Try another folder. | Could not save it there. Try another folder. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/SourcePicker.tsx:83 | Type the name of the bank. | Type the name of the bank. | says what to do |
+| components/SourcePicker.tsx:88 | Could not save that bank. | Could not save that bank. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/Toast.tsx:24 | Could not delete | Could not delete. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/TransferConfirmCard.tsx:95 | Could not update. Try again. | Could not update. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/TxnProvenance.tsx:166 | That did not work | That did not work. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/UndoBar.tsx:18 | That did not go through, so it is back as it was. Do it again when you are online. | That did not go through, so it is back as it was. Do it again when you are online. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| lib/txnStore.ts:108 | Could not refresh transactions. | Could not refresh transactions. No connection. Check your data or Wi-Fi, then try again. | Try again, or Got it |
+| components/UndoBar.tsx | That didn’t go through, so it’s back. | That did not go through, so it is back as it was. Do it again when you are online. | Try again, or Got it |
+
+### 3. Amount keypad (U10)
+
+`components/AmountInput.tsx` (field plus bottom-sheet pad) over `lib/amountKeypad.ts` (key logic, pure and tested: live commas, one point, two kobo digits, 11 integer digits, backspace, clear, chips 1,000 / 5,000 / 10,000 set the figure, they do not add). `AmountField` in `ui.tsx` is the labelled version. No system keyboard opens. Replaced on all 23 money fields: budget limit, monthly income (account, setup, IncomePrompt, IncomeSheet), bill amount, goal target and contribution, add-transaction, quick-log, share-confirm, shared, cash, cashflow balance, scan-receipt, subscription cost, pay-bill (whole naira), alerts-to-check, import-statement and sms-import rows, Quick look cash parts, split part amounts (this answers Part F's open question), new budget sheet. Left on the system keyboard on purpose: PINs, OTP codes, meter and smartcard numbers, due day, renewal day (not money). Values come back with commas for fields that stored commas, and with `raw` (no commas) where the old field stored plain digits, so no parser had to change.
+
+**Hide mode and the keypad.** The figure being typed is shown even with Hide amounts on: it is the person's own input on their own screen, the same as the typed digits were before. Everything else (totals, remainder, saved values) still goes through `Amount.tsx`.
+
+**Accessibility, what was built.** The closed field is a button: "{label}, {12,500 naira | No amount yet}. Opens a number pad". The pad's figure is a polite live region labelled "{label}, 12,500 naira", so it announces on every key. Every key is a real button with a spoken name ("1" to "9", "Decimal point", "Delete last digit"); the three chips say "Set to ₦5,000"; Clear, Done and the scrim are labelled buttons; the hardware Back button closes it; long press on delete clears, but Clear is also a visible button, so no gesture is the only way. Keys are 56 px, chips and small buttons 44 px. Colours are existing tokens (`text` on `surfaceAlt`, `onPrimary` on `primary`).
+
+**What I verified:** the key logic by test (20 checks), the spoken strings by test (value, empty, zero), tsc and lint, that every key has a label (test). **Not verified, Part H must:** TalkBack reading order inside the sheet (does focus land on the figure first, does the live region speak once per key and not twice), that a TalkBack user can reach the field and double-tap to open it, the Modal inside a Modal case (IncomePrompt, IncomeSheet, NewBudgetSheet open it from a sheet), font scale 200 percent (the 3 chips and the figure with `adjustsFontSizeToFit`), the contrast audit does not include the pad's colours yet (they reuse audited tokens), and Switch Access / external keyboard (physical digits do nothing, by design of a pad).
+
+### 4. Swipe actions on Money rows (U11)
+
+Left swipe for Category already existed (`ReanimatedSwipeable` in `MoneyRow`); added right swipe for Note and a long-press menu (Set category, Add or Edit note, Select several). **Long press used to start select mode directly; it now opens the menu, and "Select several" is in it.** While selecting, long press still adds to the selection. The same two actions are exposed as TalkBack custom actions on every row ("Set category", "Add note"), so swiping is never the only way. A note saved from the Money list uses the reversible undo. Not the same component as Quick look: that one (`SwipeCard`) is a single draggable card; a list row needs the reveal-and-tap pattern `ReanimatedSwipeable` gives and the list's scroll arbitration was already tuned for it (round 6, 15 px horizontal, 10 px vertical fail). Same principle (visible alternative, still version with reduce motion: there is no fly-off here at all), different component.
+
+### 5. Quick hide (U12)
+
+**Double-tap the hero** toggles Hide amounts, the same setting as the eye and Settings (`toggleHideBalance`, so `Amount.tsx` masking, the widget flag and the lock-screen behaviour follow). **No clash with a single tap:** a single tap on the hero does nothing, so nothing waits on or competes with the double-tap; the controls inside the hero (eye, pills, press-and-hold peek on the amount) keep their own presses. The eye ignores a second press within 450 ms and the double-tap ignores a tap that landed on the eye in the last 600 ms, so double-tapping the eye cannot toggle twice or three times. Tap limits: two taps within 300 ms, finger moves under 24 px, so a scroll or a swipe never counts. **Obvious afterwards:** every amount masks or shows at once, a light haptic, and a toast says "Amounts hidden" or "Amounts shown". **Risk to know:** revealing by accident is the worse direction (it shows money in public). The toggle is symmetrical as briefed; if that worries Plo, make the double-tap hide-only (one line in `flipHide`).
+
+**Hide when phone is turned face down** (Settings, off by default, searchable). `components/FaceDownHide.tsx` + `lib/faceDownCore.ts`. It only ever hides, never reveals. Fires when z is under -0.85 g (screen down, not just tilted) for 800 ms, once per turn, re-arming only after the phone comes back above -0.4 g. **Cost:** nothing at all when the setting is off (no listener is created). When on, the accelerometer is read twice a second (500 ms, the low sampling tier, no special permission), only while the app is in the foreground and amounts are still showing; it stops when the app goes to the background, when amounts are hidden, and on the first trigger. That is a small, steady cost while the app is open (I have not measured it on a phone; the settings subtitle says it uses the motion sensor while the app is open). No sensor or a failed start does nothing.
+
+### 6. Pull to refresh on Home (U13)
+
+Home already had a pull to refresh. It now goes through the same `load()` that fills and writes the Round 13 Part A cache, so the cached figures and the "Updating" bar behave exactly as on open (nothing new was built around the cache). Additions: it flushes the notification-capture queue (same call as Sync data in Automatic tracking), fetches the summary and force-fetches the full transaction list in parallel, then compares ids with what was on screen before the pull and shows one line under the bar for 4 s: "2 new from GTBank", "3 new: 2 from GTBank, 1 from OPay", "1 new transaction" (no bank named), "You're up to date", or, when the server was not reached, "Could not check just now. Pull down to try again." (it never says "up to date" after a failed check). If the list had not loaded before the pull, nothing is called new. **Limits:** "sources" means the phone's capture queue plus the server; there is no live Gmail or SMS inbox scan on pull (SMS import stays a deliberate action), and a row the server ingested from email in the background shows as new on the next pull whenever it arrives, not when it was received.
+
+### Not matching the brief or board, and why
+
+The undo window is 5 s against Round 9's 10 s. Long press changed meaning on Money (menu first, select inside it). Error toasts have no Try again button at most sites. The brief said "no system keyboard", and that is what ships, which removes browser style autofill and password-manager paste on money fields (none was used there). Screenshots in the three themes on a phone were not taken in this session.
+
+### For Part H
+
+TalkBack on: the keypad sheet end to end; Money row custom actions ("Set category", "Add note") and that the long-press menu is reachable; the hero (double-tap has no TalkBack equivalent; the eye button is the route and is labelled "Hide amounts" or "Show amounts"); the new Home refresh line is a polite live region; ErrorBanner action buttons; the undo snackbar (polite live region, 5 s may be short for a screen-reader user, consider a longer window when TalkBack is on).

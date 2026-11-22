@@ -19,6 +19,7 @@ const insightFeed = require('./lib/insightFeed');
 const { fingerprint, matchScore, splitDuplicates, MERGE, PROBABLE: PROBABLE_DUP } = require('./lib/dedupe');
 const { detectTransfers, scorePair, routeKey } = require('./lib/internalTransfers');
 const { classifyKind } = require('./lib/txnKinds');
+const ignoredRows = require('./lib/ignoredRows');
 const { reclassifyRow, retireRow, MACHINE_KINDS } = require('./lib/reclassify');
 const { COUNTED_TYPES, monthRange, periodFigures } = require('./lib/periodView');
 const { pairReversals } = require('./lib/reversals');
@@ -610,7 +611,12 @@ const transactionSchema = new mongoose.Schema({
   // non-discretionary kinds (cash_withdrawal / loan_in / debt_repayment / reversal
   // / failed) come from lib/txnKinds: all excluded from spending/income math the
   // same way (they are neither 'income' nor 'expense', so aggregations skip them).
-  type: { type: String, enum: ['income', 'expense', 'internal_transfer', 'cash_withdrawal', 'loan_in', 'loan_out', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back'], required: true },
+  type: { type: String, enum: ['income', 'expense', 'internal_transfer', 'cash_withdrawal', 'loan_in', 'loan_out', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back', 'ignored'], required: true },
+  // Round 14 Part C "Not mine": the type the row had before it was ignored (lib/ignoredRows).
+  ignoredFrom: { type: String, enum: ['', 'income', 'expense'], default: '' },
+  ignoredAt: { type: Date },
+  // Round 14 Part C: the user's own one-line note on a transaction (shown on detail only).
+  note: { type: String, default: '', maxlength: 200 },
   // Origin tracking so transactions can be grouped/deleted by bank statement.
   source: { type: String, enum: ['manual', 'import', 'email', 'share', 'sms', 'notification', 'receipt'], default: 'manual' },
   // How it was paid, when known (a scanned cash receipt is 'cash').
@@ -4424,7 +4430,9 @@ app.delete('/api/notifications/:id', auth, async (req, res) => {
 app.get('/api/transactions', auth, async (req, res) => {
   try {
     const { month, bank, category, type, q: search, sort, order } = req.query;
-    const query = { userId: req.user._id };
+    // Ignored rows ("Not mine") are not part of the user's money, so no list carries them;
+    // GET /api/transactions/ignored is the one place they show.
+    const query = { userId: req.user._id, type: { $ne: 'ignored' } };
     if (/^\d{4}-\d{2}$/.test(month || '')) {
       const start = new Date(`${month}-01T00:00:00.000Z`);
       const end = new Date(start); end.setUTCMonth(end.getUTCMonth() + 1);
@@ -4553,6 +4561,7 @@ app.put('/api/transactions/:id', auth, async (req, res) => {
     if (date !== undefined) txn.date = new Date(date);
     if (description !== undefined) txn.description = description.trim();
     if (type !== undefined) txn.type = type;
+    if (typeof req.body.note === 'string') txn.note = req.body.note.trim().slice(0, 200);
     if (category !== undefined) { txn.category = category.trim(); if (categoryChanged) { txn.categorySource = 'rule'; txn.categoryGuessed = false; } }
     // "Paid from / Received into": the account, a bank by name, or cash.
     if (req.body.paymentMethod === 'cash') { txn.paymentMethod = 'cash'; txn.bank = ''; txn.bankCode = ''; txn.accountMask = ''; }
@@ -6033,6 +6042,7 @@ async function llmParseStatement(rawText) {
 function aggregateCounterparties(txns, holderName) {
   const agg = new Map();
   for (const t of txns) {
+    if (t.type === 'ignored') continue; // "Not mine": not part of anyone's ledger
     const cp = extractCounterparty(t.description);
     if (!cp) continue;
     // A transfer to/from the user's own account is internal, not a contact.
@@ -7025,6 +7035,52 @@ app.post('/api/pending-alerts/:id/not-transaction', auth, async (req, res) => {
     await logCorrection(req.user._id, 'not_transaction', { description: p.parsed?.description || '', bankCode: p.parsed?.bankCode });
     res.json({ ok: true });
   } catch (e) { console.error('[pending/not-txn]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+
+// The original alert text behind a row, for the "See original alert" footer on detail.
+// It is the user's own text, kept as it arrived (the observation ledger stores it
+// unredacted), so account numbers are still in it: the server does not mask it, the
+// phone masks long digit runs by default and the user taps to reveal. Only the owner can
+// read it, it is never logged, and rows from before the ledger existed have none.
+app.get('/api/transactions/:id/original-alert', auth, async (req, res) => {
+  try {
+    const t = await Transaction.findOne({ _id: req.params.id, userId: req.user._id }).select('mergedFrom source channel').lean();
+    if (!t) return res.status(404).json({ message: 'Transaction not found' });
+    const alerts = (t.mergedFrom || [])
+      .filter((m) => m && typeof m.raw === 'string' && m.raw.trim())
+      .map((m) => ({ source: m.source || '', raw: m.raw.slice(0, 1000), at: m.eventTime || m.addedAt || null }));
+    res.json({ alerts });
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+
+// "Not mine" (Round 14 Part C): keep the row but count it nowhere; undo restores it. The
+// definition lives in lib/ignoredRows.js.
+app.get('/api/transactions/ignored', auth, async (req, res) => {
+  try {
+    const rows = await Transaction.find({ userId: req.user._id, type: 'ignored' }).sort({ ignoredAt: -1, date: -1 }).limit(500).lean();
+    res.json(rows);
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+app.post('/api/transactions/:id/ignore', auth, async (req, res) => {
+  try {
+    const t = await Transaction.findOne({ _id: req.params.id, userId: req.user._id });
+    if (!t) return res.status(404).json({ message: 'Transaction not found' });
+    if (t.type === 'ignored') return res.json({ ok: true, already: true });
+    const patch = ignoredRows.ignorePatch(t);
+    if (!patch) return res.status(400).json({ message: 'This one is already left out of your totals.' });
+    t.set(patch); await t.save();
+    res.json({ ok: true });
+  } catch (e) { console.error('[ignore]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+app.post('/api/transactions/:id/unignore', auth, async (req, res) => {
+  try {
+    const t = await Transaction.findOne({ _id: req.params.id, userId: req.user._id });
+    if (!t) return res.status(404).json({ message: 'Transaction not found' });
+    const patch = ignoredRows.restorePatch(t);
+    if (!patch) return res.json({ ok: true, already: true });
+    t.set(patch); await t.save();
+    res.json({ ok: true, type: t.type });
+  } catch (e) { console.error('[unignore]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 
 // A saved row that was never a transaction (an OTP or promo that slipped through).
@@ -12576,7 +12632,7 @@ async function detectAndApplyLinks(userId, opts) {
   const o = opts || {};
   const since = o.since || new Date(Date.now() - 120 * 86400000);   // a refund reaches back 90 days
   const [rows, user, routes] = await Promise.all([
-    Transaction.find({ userId, date: { $gte: since } })
+    Transaction.find({ userId, type: { $ne: 'ignored' }, date: { $gte: since } })
       .select('type amount date bank bankCode accountMask description category reference cashParentId cashAllocated links')
       .lean(),
     User.findById(userId).select('name').lean(),

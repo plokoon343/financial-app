@@ -88,3 +88,86 @@ Sign-in with code and PIN, 2FA, the full new onboarding, loans and debts (phase 
 - **Part A item 3 depends on Round 13 Part A** (cached Home). If that cache does not exist, the splash screen cannot be skipped, so these two parts must not be reordered.
 - **Part H's offline queue touches ingestion**: a queued manual entry that syncs later must go through the same dedupe path as everything else, or a user who adds a row offline and also gets the bank alert ends up with two.
 - **Round 12's screen-matrix script has never been run**, and several of this round's parts (the keypad, the widget, Transaction detail v2) are exactly the kind of dense screens it exists to catch.
+
+## Part A progress note (splash, 22 Nov 2026)
+
+Built in finpilot-mobile, committed there, not pushed, no EAS build, no OTA, no backend change. `npx tsc --noEmit` clean, `expo lint` 0 errors (11 warnings, none new), contrast audit 586 passed 0 failed, `scripts/last-user.test.ts` and `scripts/home-cache.test.ts` pass.
+
+**Tokens.** `textureTint` and `textureSize` now live in all three palettes in `src/constants/colors.ts`: Dark and Teal `rgba(5,30,28,0.75)` at 300, Light `rgba(244,249,246,0.9)` at 320. `textureSize` is a number, so the palette type was widened for that one key. `assets/texture.png` in mobile was already byte-identical to the website's file (same md5, 440 x 440), so nothing was copied. New `TextureBackdrop` tiles it by hand (not resizeMode repeat, so tile size is the same on every Android version) and reads both tokens from the theme.
+
+**First screen.** `BrandCover` (mounted in the root layout over the navigator) draws the board: mark in a 132 px rounded tile, "automonie", "Take control of every naira", on the texture. Ground is the theme canvas (the colour the native splash uses), the texture fades in over it in 240 ms, and the cover cross-fades out the moment auth finishes loading. No timer and no minimum time. Under reduce motion both fades are cuts. Deviations from the board, all for the theme system: tile is the `card` colour rather than white at 8%; ground is the theme `canvas` (Light `#f4f6fa`, not the board's `#f4f9f6`) so it matches the native splash; Teal uses the app's teal ground with the deep tint, not the board's `#0b6e71` gradient; the tagline is `textPrimary` because `textMuted` and `textSecondary` fail 4.5:1 on the lightest texture pixel in Dark and Teal.
+
+**Skip when cached.** The cache alone could not skip anything: Home only renders once `/api/me` has returned a user, which is a network call (and a sleeping Render server). So the auth provider now keeps the last profile beside the cached Home (`lib/lastUser.ts`, MMKV, wiped by `clearAllCache` on sign-out) and starts a returning user already signed in, only when that same account has this month's cached Home. Then `loading` is false on the first frame, `BrandCover` renders nothing, and the user lands on Home. The token and `/api/me` still run on every launch, a 401 or 403 signs out as before, and a missing token clears the early session. One behaviour change to know about: a user who opened on cached Home no longer has their token cleared when `/api/me` fails for a network or server reason. Before, any failure cleared it. Users with no cache keep the old behaviour. On the first of a month the cache is dropped (Round 13 rule), so that launch shows the brand screen.
+
+**Cost of the texture (not measured).** One 77 KB PNG, decoded once to about 0.8 MB and shared by the 6 to 12 tile views. I cannot measure a release cold start from here, so I give no number. The path that matters is that a returning user with a cache never mounts it at all, so their cold start gets no texture cost; the cost lands only on first run and no-cache launches.
+
+**Not changed:** `app.json` (native splash light/dark pair from Round 11 Part B stays as it was, no native change, so this is OTA-able). The first-run `AnimatedSplash` keeps its animation and now sits on the texture too.
+
+**Device checks still owed (Round 11 Part B's test has also never been run).**
+1. For each theme (Dark, Light, Teal): set it, kill the app, reopen. Watch for any frame in the wrong theme or a colour jump at the native-splash handoff.
+2. Teal cannot be followed by the native splash, which only knows the system light or dark. A Teal user on a Light phone will see the light native splash, then teal. Decide whether that is acceptable.
+3. `android.backgroundColor` in `app.json` is a single `#0B0E11`. On a Light theme, check there is no dark frame between native splash and first paint. Fixing it needs a native build.
+4. Returning user with a cached Home: confirm no brand screen at all and Home straight away. Then airplane mode on a cached launch: stays signed in on cached Home.
+5. A user with no cache (fresh install after sign-in, or the 1st of the month): brand screen shows, then cross-fades to Home.
+6. Reduce motion on: cuts, no fades.
+7. Texture strength under the tint on a real panel in all three themes, and cold-start time on a release build against the 2 s budget.
+
+
+## Part B progress note (moment screens, 22 Nov 2026)
+
+Built in finpilot-mobile and committed there, plus one small backend change committed in financial-app. Not pushed, no EAS build, no OTA. `npx tsc --noEmit` clean, `expo lint` 0 errors (10 warnings, none new), contrast audit 601 passed 0 failed, new `scripts/moments.test.ts` passes, `birthday-view` and `home-cache` tests still pass. All OTA-able (no native change).
+
+**The interruption order (one place decides: `lib/momentsView.ts` `decideMoment`, run by `components/MomentHost.tsx`).**
+1. Full-screen announcement (outage, security, must update). A must-update or a security notice outranks a party, and Round 10 Part E already lets these pre-empt the journey card, so this keeps one ordering everywhere. The brief's own order (birthday, payday, month wrapped) is unchanged beneath it.
+2. Birthday (Round 11 Part I).
+3. Payday.
+4. Month wrapped.
+5. Journey card: inline, never takes the screen, but it now hides on an open where any of the above showed.
+Birthday, payday and wrap wait while first-run setup is running (as the birthday always did); an announcement does not.
+
+**One per open.** An open is a launch or a return to the foreground. `OpenSession.claim()` hands out one moment per open and refuses a second, and refuses any claim while a moment screen is still up. Closing the screen does not free the open. A moment that loses (birthday beaten by an outage notice, say) is not consumed: each screen writes its own "shown" key only when it appears, so the loser can still show on the next open. Announcement answers are awaited up to 2.5 s before deciding, so a late outage notice cannot arrive after a birthday and stack. After 10 s an open is left alone, so nothing pops up mid-use when slow data lands.
+
+**Rerouted.**
+- `AnnouncementHost` is deleted; `MomentHost` replaces it in `app/_layout.tsx` and still does the announcement fetch and foreground refresh. The announcement push now goes through the session.
+- The Home effect that pushed `/birthday-moment` (Round 11 Part I) is removed from `app/(tabs)/index.tsx`; the host decides. Home's "days to your birthday" chip still opens the birthday screen on tap, which is a user action, not an interruption.
+- `birthday-moment.tsx` and `announcement.tsx` release the session on unmount.
+- `JourneyCard` hides when the session has shown a moment this open.
+- The salary card on Home ("lock something away") is a different, inline surface and was left alone.
+
+**Payday.** Reads `detectSalary` in `lib/salaryDay.ts`, the same detector Home's salary card, the avatar's Party mood and the loader use. Nothing new. Shown once per detected deposit (the hit id is the key). I could not find a separate "Round 13 Part C payday rule" on the phone; Part C's payday read is a server insight, and the on-device detector is the one every other payday surface uses, so I used that. Eyebrow is "PAYDAY, 25 NOV" from the deposit's own date.
+
+**Month wrapped.** First open on the 1st, once per month. Days tracked from `archetypeStats`, personality from `computeArchetype` for last month, badges from the kept badge list on the phone, percentage saved from Part H's `/api/savings/summary`. That endpoint only knew "this month", which on the 1st is the new, empty month, so I added an optional `?month=YYYY-MM` (backend/server.js) and the response now echoes `month`. The phone ignores the figure if the echo does not match, so an older server leaves the saved tile out rather than showing a wrong 0%. Tiles are counts and a percentage only. "Play my wrap" opens last month's recap story; "Later" closes it (the recap stays in Insights).
+
+**Pidgin caption.** No caption setting existed (the loader shows "E don land" unconditionally), so I added a "Pidgin captions" switch in Settings (default on, phone only). The payday moment respects it. The loader's caption does not read it yet; say if it should.
+
+**Could not match the board, and why.**
+- Title on month wrapped is "Your month in review", not "Your month in 6 slides": the recap's slide count varies, so "6" would not be true.
+- Badges tile counts all badges earned so far, not only last month's (the phone keeps no earn dates for badges).
+- Saved tile is omitted when savings figures are off for the person.
+- Colours come from theme tokens, so Light and Teal differ from the dark-only board. All copy on the texture is `textPrimary` (the audited colour); the board's mint eyebrow and amber caption fail 4.5:1 on the lightest texture pixel, so eyebrow and caption are differentiated by weight and italic instead.
+- Avatar is the user's own `UserAvatar` in Party mood, not the board's fixed drawing.
+- Not seen on a device. No screenshots in the three themes yet.
+
+**Owed.** Device pass in Dark, Light and Teal on both screens; kill and reopen to confirm each shows once; a day with an outage notice plus a birthday to confirm only the notice shows, then the birthday on the next open.
+
+## Part C progress note (Transaction detail v2, 22 Nov 2026)
+
+Built in finpilot-mobile and financial-app, committed in each, not pushed, no EAS build, no OTA. `npx tsc --noEmit` clean, `expo lint` 0 errors (10 warnings, none new), contrast audit 601 passed 0 failed, touch-target audit unchanged (31, none in these files), backend `npm test` 81/81 including the new `lib/ignoredRows.test.js`, mobile `scripts/txn-detail-view.test.ts` passes. New in the mobile build: `expo-file-system` and `expo-image-picker` were already in the binary, so this is OTA-able. Not seen on a device; no screenshots yet.
+
+**The board.** Large `LogoTile`, merchant (full name, no cap), amount through `Amount.tsx`, "date, from {account}", one context line (the Round 13 Part D line). Card rows: Category (tinted tag), Note, Receipt, Split. Three one-tap tiles: Always {category}, Not mine, Set a limit. Footer "From an SMS alert, See original alert". The texture is not applied: the board has none on this screen and the texture note is about splash and moment screens.
+
+**1. Where "Why this category?" went.** Inside the Category row, as a second line under the tag ("Why this category?" then your rule, a contact label, learned twice, the catalogue or "Our guess"), with the amber "Check it" button still on guesses, which opens the category picker. The `categorySource` data and `whyCategory.ts` are unchanged. The old separate "Always put X in Y" switch card is gone: the Always tile does the same job through the same `apply-rule` call Quick look uses.
+
+**2. What "Not mine" means.** The row is kept and its `type` becomes `ignored` (original kept in `ignoredFrom`, amount sign untouched, `ignoredAt` stamped). It works only on income and expense rows; transfers, cash out, loans and the like are already outside the totals and the server answers 400. Because every figure selects `type` income or expense (the same rule Round 13 Part H used for savings kinds), an ignored row is left out of: spending and income totals, category totals and budget "spent" (including the 80% and over alerts), safe to spend, the cashflow forecast and daily burn, Insights and the insight feed, the Quick look figures, the income report and its PDF, the people and family ledger (one explicit guard added in `aggregateCounterparties`, which read every row regardless of type), refund and transfer pairing (the link detector skips it), subscription and regular payment detection, Money and Home lists and counts (the list endpoint never returns it; mobile also filters it in `applyView` and Home "Today"). It stays in your data export. It is NOT left out of: the dedupe check, on purpose, so the same alert arriving again is recognised as the row you ignored and does not come back as a new one (tested: the fingerprint falls back to the amount sign). It does not stop future different alerts from the same sender, and it does not create a rule. Undo: a 10 s Undo bar straight after (the request is held until the 10 s pass, like delete); after that, Profile, Ignored transactions, "Put back" restores the original type and the row returns to every figure above. `backend/lib/ignoredRows.test.js` runs spending, income, category, period count, home summary, insight feed, income report and daily burn with the row present, ignored and restored: ignored equals deleted, restored equals present. Not covered by a test: the `server.js` list route and the ledger guard (server.js cannot be loaded without a database); both are one-line filters. One honest gap: the freshness stamp "last updated" still counts an ignored row's arrival, since it says when data last arrived, not a total.
+
+**3. Set a limit.** Opens the existing New budget sheet on that category. The amount is prefilled only when the user has spending in that category in at least two of the last three full months: the average of those months, rounded to the nearest 500 (the existing `budgetSuggestion`). With one month or none it opens empty (one month still shows as the tap-to-use hint inside the sheet, never prefilled). The current month is never part of the basis, and ignored rows never feed it. A category that already has a budget this month sends the user to Plan instead of creating a second. Income rows have no Set a limit tile.
+
+**4. The raw alert.** Checked: the stored text is NOT redacted. The observation ledger keeps the alert exactly as it arrived (`mergedFrom[].raw`), so account numbers are in it. The old screen's "Original alert" box actually showed the parsed description, not the alert. The footer now calls a new owner-only `GET /api/transactions/:id/original-alert` that returns the stored text. It reveals the alert as received, but the phone masks any run of 8 or more digits to its last 4 by default, with a "Show account numbers" toggle for the exact text (amounts have commas or decimals so stay readable). Rows from before the ledger existed have no text and say "The original text was not kept for this one." The server does not log it. Manual and scanned-receipt rows have no link.
+
+**Things the board asked for that did not exist, and what I did.**
+- Note: there was no note field. Added `note` (200 chars) to the transaction and to the existing PUT, and a small editor.
+- Receipt "Add photo": no per-transaction photo existed (the Plus receipt scan reads text and deletes the photo). Built a local-only attachment: the photo is copied into the app's private folder, never uploaded, not in the export, not on a new phone, and the screen says so. Free users see a Plus pill and the paywall.
+- Split: Part F builds it. The row is shown as "Coming soon", not pressable, so the layout matches the board without a fake control.
+- "Not a transaction" (deletes the row) moved from the page into the More menu so it is not confused with Not mine.
+
+**Owed.** Device pass in Dark, Light and Teal; the Ignored list; the photo picker on a real phone; masked and unmasked alert on a real SMS row; the Undo window for Not mine; Set a limit on a category with three months of history and one with none. The web app has no Ignored screen, but its lists never show ignored rows.

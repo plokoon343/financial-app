@@ -98,6 +98,9 @@ const dollarAccounts = require('./lib/dollarAccounts');
 const remoteRules = require('./lib/remoteRules');
 const appVersionLib = require('./lib/appVersion');
 const announcementsLib = require('./lib/announcements');
+const featureFlags = require('./lib/featureFlags');
+const auditLogLib = require('./lib/auditLog');
+const { checkCopy } = require('./lib/copyCheck');
 const emailHandoff = require('./lib/emailHandoff');
 const moneyFormat = require('./lib/moneyFormat');
 const billPay = require('./lib/billPay');
@@ -1366,6 +1369,7 @@ const announcementSchema = new mongoose.Schema({
   approvedBy:  { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   approvedAt:  { type: Date, default: null },
   testedAt:    { type: Date, default: null },     // "Send me a test" done for this exact content
+  shareable:   { type: Boolean, default: false },  // may be shown on a share card: copy check bans naira amounts
   legacyKey:   { type: String, default: '', index: true }, // set when migrated from the old PIXLCO card or banner
   // Email delivery: resumable, so a daily cap never loses people.
   emailDone:      { type: Boolean, default: false },
@@ -1390,6 +1394,68 @@ const announcementStateSchema = new mongoose.Schema({
 announcementStateSchema.index({ userId: 1, announcementId: 1 }, { unique: true });
 announcementStateSchema.index({ announcementId: 1 });
 const AnnouncementState = mongoose.model('AnnouncementState', announcementStateSchema);
+
+// ── Feature flags, loader tips and the admin audit log (Round 13 Part F) ───────
+const featureFlagSchema = new mongoose.Schema({
+  name:    { type: String, required: true, unique: true },
+  mode:    { type: String, enum: featureFlags.MODES, default: 'on' },
+  percent: { type: Number, default: 100, min: 0, max: 100 },
+  updatedBy: { type: String, default: '' },
+}, { timestamps: true });
+const FeatureFlag = mongoose.model('FeatureFlag', featureFlagSchema);
+
+// The loader's money tips, when the team has edited them. No row means the phone uses its built-in list.
+const loaderTipsSchema = new mongoose.Schema({
+  key:  { type: String, default: 'main', unique: true },
+  tips: { type: [{ _id: false, id: String, text: String, active: { type: Boolean, default: true } }], default: [] },
+}, { timestamps: true });
+const LoaderTips = mongoose.model('LoaderTips', loaderTipsSchema);
+
+// Append-only, hash chained (lib/auditLog). Nothing in the app edits or deletes a row, and the
+// model refuses update and delete in code. See the honest limit in lib/auditLog.js.
+const adminAuditSchema = new mongoose.Schema({
+  at:         { type: Date, required: true },
+  actorId:    { type: mongoose.Schema.Types.ObjectId, required: true },
+  actorEmail: { type: String, default: '' },
+  action:     { type: String, required: true },
+  target:     { type: String, default: '' },
+  summary:    { type: String, default: '' },
+  detail:     { type: String, default: '' },    // JSON text of the before and after, small
+  prevHash:   { type: String, default: '' },
+  hash:       { type: String, required: true },
+}, { timestamps: false });
+adminAuditSchema.index({ at: 1 });
+const refuseChange = function () { throw new Error('The audit log is append-only.'); };
+['updateOne', 'updateMany', 'findOneAndUpdate', 'findOneAndDelete', 'findOneAndReplace', 'deleteOne', 'deleteMany', 'replaceOne']
+  .forEach((op) => adminAuditSchema.pre(op, refuseChange));
+adminAuditSchema.pre('save', function () { if (!this.isNew) throw new Error('The audit log is append-only.'); });
+const AdminAudit = mongoose.model('AdminAudit', adminAuditSchema);
+
+let auditQueue = Promise.resolve();
+// Writes one entry. Queued in-process so the chain cannot fork on this server.
+function auditWrite(req, action, target, summary, detail) {
+  const run = async () => {
+    const last = await AdminAudit.findOne().sort({ at: -1, _id: -1 }).lean();
+    const entry = { at: new Date(), actorId: req.user._id, actorEmail: req.user.email || '', action, target: String(target || ''),
+      summary: String(summary || '').slice(0, 300), detail: detail ? JSON.stringify(detail).slice(0, 4000) : '' };
+    const prevHash = last ? last.hash : '';
+    await AdminAudit.create({ ...entry, prevHash, hash: auditLogLib.hashEntry(prevHash, { ...entry, detail: entry.detail || null }) });
+  };
+  auditQueue = auditQueue.then(run, run);
+  return auditQueue.catch((e) => console.error('[admin-audit]', e.message));
+}
+
+let flagCache = { at: 0, rows: {} };
+async function flagRows() {
+  if (Date.now() - flagCache.at < 30000) return flagCache.rows;
+  try {
+    const rows = await FeatureFlag.find().lean();
+    flagCache = { at: Date.now(), rows: Object.fromEntries(rows.map((r) => [r.name, r])) };
+  } catch (e) { /* keep the last good copy; unset flags are on */ }
+  return flagCache.rows;
+}
+// Is this flag on for this user? Server-side parts use this; the phone reads /api/features.
+async function flagOn(name, userId) { return featureFlags.isOn(name, (await flagRows())[name], userId); }
 
 // Activity log - a durable history of milestone actions in the app (goal
 // reached, goal created, Pro subscribed...), distinct from the
@@ -3852,12 +3918,13 @@ app.get('/api/announcements/active', auth, async (req, res) => {
   try {
     const now = new Date();
     const live = await Announcement.find({ status: 'scheduled', endsAt: { $gt: now }, startsAt: { $lte: now } }).lean();
-    if (!live.length) return res.json({ card: null, fullscreen: [] });
+    if (!live.length) return res.json({ card: null, loaderCard: null, fullscreen: [] });
     const rows = await AnnouncementState.find({ userId: req.user._id, announcementId: { $in: live.map((a) => a._id) } }).lean();
     const states = Object.fromEntries(rows.map((r) => [String(r.announcementId), r]));
     const card = announcementsLib.pickActiveCard(live, states, req.user, now);
     const full = announcementsLib.pickFullscreen(live, states, req.user, now);
-    for (const a of [card, ...full].filter(Boolean)) {
+    const loader = (await flagOn('r13_announce_loader', req.user._id)) ? announcementsLib.pickLoaderCard(live, states, req.user, now) : null;
+    for (const a of [card, loader, ...full].filter(Boolean)) {
       if (states[String(a._id)]) continue;
       states[String(a._id)] = { delivered: true };
       try {
@@ -3868,7 +3935,7 @@ app.get('/api/announcements/active', auth, async (req, res) => {
         });
       } catch (e) { /* already recorded by a parallel request */ }
     }
-    res.json({ card: card ? annCard(card) : null, fullscreen: full.map(annCard) });
+    res.json({ card: card ? annCard(card) : null, loaderCard: loader ? annCard(loader) : null, fullscreen: full.map(annCard) });
   } catch (e) { console.error('[announcements/active]', e.message); res.status(500).json({ message: 'Server error' }); }
 });
 
@@ -3888,13 +3955,13 @@ for (const [action, field] of [['seen', 'seen'], ['tap', 'tapped'], ['dismiss', 
 }
 
 // ── Announcements: admin (superadmin and newsletter editors) ───────────────────
-const ANN_CONTENT_KEYS = ['title', 'body', 'emailBody', 'buttonLabel', 'buttonLink', 'kind', 'channels', 'audience'];
+const ANN_CONTENT_KEYS = ['title', 'body', 'emailBody', 'buttonLabel', 'buttonLink', 'kind', 'channels', 'audience', 'shareable'];
 const annFromBody = (b) => ({
   title: String(b.title || '').trim().slice(0, 100), body: String(b.body || '').trim().slice(0, 400),
   emailBody: String(b.emailBody || '').slice(0, 6000), buttonLabel: String(b.buttonLabel || '').trim().slice(0, 60),
   buttonLink: String(b.buttonLink || '').trim().slice(0, 300), kind: b.kind,
   channels: [...new Set((Array.isArray(b.channels) ? b.channels : []).filter((c) => announcementsLib.CHANNELS.includes(c)))],
-  audience: announcementsLib.sanitizeAudience(b.audience),
+  audience: announcementsLib.sanitizeAudience(b.audience), shareable: !!b.shareable,
   startsAt: b.startsAt ? new Date(b.startsAt) : null, endsAt: b.endsAt ? new Date(b.endsAt) : null,
 });
 const annOut = (a) => ({
@@ -3939,6 +4006,7 @@ app.post('/api/admin/announcements', auth, newsletterAuth, async (req, res) => {
     const problems = announcementsLib.validate(data);
     if (problems.length) return res.status(400).json({ message: problems[0], problems });
     const a = await Announcement.create({ ...data, status: 'draft', createdBy: req.user._id, createdByEmail: req.user.email });
+    auditWrite(req, 'announcement.create', a._id, `Created draft "${a.title}"`, { channels: a.channels, kind: a.kind });
     res.status(201).json(annOut(a.toObject()));
   } catch (e) { console.error('[announcements/create]', e.message); res.status(500).json({ message: 'Could not save.' }); }
 });
@@ -3981,6 +4049,7 @@ app.patch('/api/admin/announcements/:id', auth, newsletterAuth, async (req, res)
     }
     await a.save();
     if (a.status === 'scheduled' && a.channels.includes('email') && a.startsAt <= new Date()) sendAnnouncementEmails(a._id).catch((e) => console.error('[announcement-email]', e.message));
+    auditWrite(req, wantStatus === 'scheduled' ? 'announcement.publish' : 'announcement.edit', a._id, `${wantStatus === 'scheduled' ? 'Published' : 'Edited'} "${a.title}"`, { status: a.status, channels: a.channels, audience: a.audience, shareable: a.shareable });
     res.json(annOut(a.toObject()));
   } catch (e) { console.error('[announcements/patch]', e.message); res.status(500).json({ message: 'Could not save.' }); }
 });
@@ -3990,6 +4059,7 @@ app.delete('/api/admin/announcements/:id', auth, newsletterAuth, async (req, res
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Bad id' });
     const r = await Announcement.deleteOne({ _id: req.params.id, status: 'draft' });
     if (!r.deletedCount) return res.status(409).json({ message: 'Only a draft can be deleted. End it instead.' });
+    auditWrite(req, 'announcement.delete', req.params.id, 'Deleted a draft');
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -4005,6 +4075,7 @@ app.post('/api/admin/announcements/:id/approve', auth, superAdminAuth, async (re
     if (!check.ok) return res.status(403).json({ message: check.message });
     a.approvedBy = req.user._id; a.approvedAt = new Date();
     await a.save();
+    auditWrite(req, 'announcement.approve', a._id, `Approved "${a.title}"`);
     res.json(annOut(a.toObject()));
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -4038,6 +4109,7 @@ app.post('/api/admin/announcements/:id/end', auth, newsletterAuth, async (req, r
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: 'Bad id' });
     const a = await Announcement.findByIdAndUpdate(req.params.id, { $set: { status: 'ended', endedAt: new Date() } }, { new: true }).lean();
     if (!a) return res.status(404).json({ message: 'Not found' });
+    auditWrite(req, 'announcement.end', a._id, `Ended "${a.title}" now`);
     res.json(annOut(a));
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
@@ -4067,8 +4139,86 @@ app.post('/api/admin/announcements/import-legacy', auth, superAdminAuth, async (
       });
       made.push(String(a._id));
     }
+    if (made.length) auditWrite(req, 'announcement.import-legacy', made.join(','), `Imported ${made.length} old card(s) as announcements`);
     res.json({ imported: made.length, ids: made });
   } catch (e) { console.error('[announcements/import-legacy]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+
+
+// ── Feature flags, loader tips, audit log: admin only, enforced here (Round 13 Part F) ──
+// superAdminAuth reads the role from the database user the token resolves to, so hiding the
+// route in the web app is not what protects these. Every change writes an audit entry.
+app.get('/api/admin/flags', auth, superAdminAuth, async (req, res) => {
+  try {
+    const rows = await FeatureFlag.find().lean();
+    const by = Object.fromEntries(rows.map((r) => [r.name, r]));
+    res.json({ flags: featureFlags.FLAG_NAMES.map((name) => ({
+      name, label: featureFlags.FLAGS[name], mode: (by[name] && by[name].mode) || 'on', percent: by[name] ? by[name].percent : 100,
+      updatedAt: by[name] ? by[name].updatedAt : null, updatedBy: by[name] ? by[name].updatedBy : '',
+    })) });
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+app.put('/api/admin/flags/:name', auth, superAdminAuth, async (req, res) => {
+  try {
+    const name = req.params.name;
+    if (!featureFlags.FLAG_NAMES.includes(name)) return res.status(404).json({ message: 'Unknown flag.' });
+    const next = featureFlags.sanitize(req.body || {});
+    if (!next) return res.status(400).json({ message: 'Mode must be on, off or percent.' });
+    const before = await FeatureFlag.findOne({ name }).lean();
+    await FeatureFlag.updateOne({ name }, { $set: { ...next, updatedBy: req.user.email || '' } }, { upsert: true });
+    flagCache.at = 0;
+    await auditWrite(req, 'flag.set', name, `Set ${name} to ${next.mode}${next.mode === 'percent' ? ` ${next.percent}%` : ''}`,
+      { before: before ? { mode: before.mode, percent: before.percent } : { mode: 'on', percent: 100 }, after: next });
+    res.json({ ok: true, name, ...next });
+  } catch (e) { console.error('[admin/flags]', e.message); res.status(500).json({ message: 'Could not save.' }); }
+});
+
+// The phone's loader tips: the team's edited list, or null (use the built-in list).
+app.get('/api/loader-tips', auth, async (req, res) => {
+  try {
+    const row = await LoaderTips.findOne({ key: 'main' }).lean();
+    res.json({ tips: row ? row.tips.filter((t) => t.active !== false).map((t) => ({ id: t.id, text: t.text })) : null });
+  } catch (e) { res.json({ tips: null }); }
+});
+app.get('/api/admin/loader-tips', auth, superAdminAuth, async (req, res) => {
+  try { const row = await LoaderTips.findOne({ key: 'main' }).lean(); res.json({ tips: row ? row.tips : null }); }
+  catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+app.put('/api/admin/loader-tips', auth, superAdminAuth, async (req, res) => {
+  try {
+    const raw = Array.isArray(req.body && req.body.tips) ? req.body.tips : null;
+    if (!raw || raw.length > 200) return res.status(400).json({ message: 'Send a list of tips (up to 200).' });
+    const tips = []; const seen = new Set();
+    for (const t of raw) {
+      const id = String(t && t.id || '').trim().slice(0, 20) || `t${Date.now().toString(36)}${tips.length}`;
+      const text = String(t && t.text || '').trim();
+      if (!text) continue;
+      if (seen.has(id)) return res.status(400).json({ message: `The id ${id} is used twice.` });
+      seen.add(id);
+      if (text.length > 120) return res.status(400).json({ message: `A tip is over 120 characters: "${text.slice(0, 30)}..."` });
+      const problems = checkCopy({ tip: text }, { shareable: true });   // tips never carry amounts either
+      if (problems.length) return res.status(400).json({ message: problems[0], problems });
+      tips.push({ id, text, active: t.active !== false });
+    }
+    if (tips.filter((t) => t.active).length < 10) return res.status(400).json({ message: 'Keep at least 10 active tips so the loader does not repeat.' });
+    const before = await LoaderTips.findOne({ key: 'main' }).lean();
+    await LoaderTips.updateOne({ key: 'main' }, { $set: { tips } }, { upsert: true });
+    await auditWrite(req, 'loader-tips.set', 'main', `Saved ${tips.length} loader tips`, { before: before ? before.tips.length : 'built-in', after: tips.length });
+    res.json({ ok: true, count: tips.length });
+  } catch (e) { console.error('[admin/loader-tips]', e.message); res.status(500).json({ message: 'Could not save.' }); }
+});
+
+app.get('/api/admin/audit-log', auth, superAdminAuth, async (req, res) => {
+  try {
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const rows = await AdminAudit.find().sort({ at: -1, _id: -1 }).limit(limit).lean();
+    let chain = null;
+    if (req.query.verify === '1') {
+      const all = await AdminAudit.find().sort({ at: 1, _id: 1 }).lean();
+      chain = auditLogLib.verifyChain(all);
+    }
+    res.json({ items: rows.map((r) => ({ id: String(r._id), at: r.at, actorEmail: r.actorEmail, action: r.action, target: r.target, summary: r.summary, detail: r.detail })), chain });
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });
 
 // External scheduler: start emails for announcements whose start time has arrived, and
@@ -5190,6 +5340,7 @@ async function runInsightCalendarPush(now = new Date()) {
   for (const u of users) {
     if (txnNotify.isTestAccount(u)) continue;
     try {
+      if (!(await flagOn('r13_insights_schedule', u._id))) continue;
       if (await pushedToday(u._id, now)) continue;
       const items = insightCalendar.openItems(await calendarContext(u, now), { dailyOptIn: u.insightDaily === true, feedback: u.insightFeedback });
       const it = insightCalendar.pickPush(items, { now, quiet: txnNotify.quietOf(u), pushed: u.insightPushed || {} });
@@ -10618,7 +10769,7 @@ async function journeyToday(u, now, { channel = 'card', claim = true, holdOverla
   const snap = await journeySnapshot(u, now);
   for (let attempt = 0; attempt < 2; attempt++) {
     const served = await JourneyState.find({ userId: u._id }, { momentId: 1, claimDay: 1, status: 1, pushedAt: 1 }).lean();
-    const moments = holdOverlap ? journey.withoutChecklistOverlap(cfg.moments) : cfg.moments;
+    const moments = (holdOverlap && await flagOn('r13_week_one', u._id)) ? journey.withoutChecklistOverlap(cfg.moments) : cfg.moments;
     const r = journey.pick({ moments, snap, served, now, channel, journeyDays: cfg.journeyDays });
     if (!r || !r.fresh || !claim) return r;
     try {
@@ -11577,8 +11728,9 @@ const executeAiTool = async (name, input, user, { refs = [] } = {}) => {
 // Feature switches the apps read at start-up. Key-gated ones turn on when their keys
 // are set; the rest are plain flags, off unless set to 'true'. Shared Expenses is off:
 // its screens are hidden, and the entries people made stay on their devices.
-app.get('/api/features', auth, (req, res) => {
+app.get('/api/features', auth, async (req, res) => {
   res.json({
+    flags: featureFlags.resolveAll(await flagRows(), req.user._id),
     assistant: aiConfigured(),
     bankLink: monoConfigured(),
     sharedExpenses: process.env.FEATURE_SHARED_EXPENSES === 'true',

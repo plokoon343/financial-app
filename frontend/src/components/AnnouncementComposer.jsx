@@ -26,8 +26,8 @@ const PREVIEW = {
 };
 
 const EMPTY = {
-  title: '', body: '', emailBody: '', buttonLabel: '', buttonLink: '', kind: 'feature', channels: ['card'],
-  audience: { plans: [], audiences: [], platforms: [], minVersion: '', maxVersion: '', banks: [], signedUpFrom: '', signedUpTo: '', activity: null, betaOnly: false },
+  title: '', body: '', emailBody: '', buttonLabel: '', buttonLink: '', kind: 'feature', channels: ['card'], shareable: false,
+  audience: { plans: [], audiences: [], platforms: [], minVersion: '', maxVersion: '', banks: [], signedUpFrom: '', signedUpTo: '', activity: null, betaOnly: false, newUserDays: 0 },
   startsAt: '', endsAt: '',
 };
 const toLocal = (iso) => {
@@ -45,7 +45,7 @@ const fromServer = (a) => ({
 });
 const toPayload = (f) => ({
   title: f.title, body: f.body, emailBody: f.emailBody, buttonLabel: f.buttonLabel, buttonLink: f.buttonLink,
-  kind: f.kind, channels: f.channels, audience: f.audience, startsAt: toIso(f.startsAt), endsAt: toIso(f.endsAt),
+  kind: f.kind, channels: f.channels, audience: f.audience, shareable: !!f.shareable, startsAt: toIso(f.startsAt), endsAt: toIso(f.endsAt),
 });
 
 export default function AnnouncementComposer({ embedded = false }) {
@@ -109,7 +109,7 @@ export default function AnnouncementComposer({ embedded = false }) {
   const locked = status === 'live' || status === 'ended';
   const allowsFullscreen = FULLSCREEN_KINDS.includes(form.kind);
   const wantsApproval = form.kind === 'security' || form.channels.includes('fullscreen');
-  const hasCard = form.channels.includes('card') || form.channels.includes('fullscreen');
+  const hasCard = form.channels.includes('card') || form.channels.includes('loader') || form.channels.includes('fullscreen');
   const needsTest = form.channels.includes('email') || form.channels.includes('fullscreen');
   const tested = !!server?.testedAt && !dirty.current;
   const approved = !!server?.approvedBy && !dirty.current;
@@ -245,12 +245,15 @@ export default function AnnouncementComposer({ embedded = false }) {
 
           <label className="an-label">Channels</label>
           <div className="an-chips">
-            <label className="an-check"><input type="checkbox" checked={form.channels.includes('card')} onChange={() => toggleChannel('card')} disabled={locked} /> Card on Home and bell</label>
+            <label className="an-check"><input type="checkbox" checked={form.channels.includes('card')} onChange={() => toggleChannel('card')} disabled={locked} /> Home banner and bell</label>
+            <label className="an-check"><input type="checkbox" checked={form.channels.includes('loader')} onChange={() => toggleChannel('loader')} disabled={locked} /> Card on the loader</label>
             <label className="an-check"><input type="checkbox" checked={form.channels.includes('email')} onChange={() => toggleChannel('email')} disabled={locked} /> Email</label>
             <label className={`an-check ${allowsFullscreen ? '' : 'off'}`} title={allowsFullscreen ? '' : 'Full-screen is only for outage, security and must update'}>
               <input type="checkbox" checked={form.channels.includes('fullscreen')} onChange={() => toggleChannel('fullscreen')} disabled={locked || !allowsFullscreen} /> Full-screen
             </label>
           </div>
+          <label className="an-check"><input type="checkbox" checked={!!form.shareable} onChange={(e) => set({ shareable: e.target.checked })} disabled={locked} /> Shareable (stricter copy check: no naira amounts)</label>
+          <div className="an-hint">Emoji and em dashes are always blocked, and the server checks again when you save or publish.</div>
           {!allowsFullscreen && <div className="an-hint">Full-screen is only for outage, security and must update.</div>}
           {form.channels.includes('email') && (
             <div className="an-hint">{PRODUCT_KINDS.includes(form.kind)
@@ -285,6 +288,7 @@ export default function AnnouncementComposer({ embedded = false }) {
                 <input type="number" min="1" className="an-input" value={form.audience.activity?.days || ''} disabled={locked || !form.audience.activity} onChange={(e) => setAud({ activity: { mode: form.audience.activity.mode, days: Number(e.target.value) || 1 } })} />
               </div>
             </div>
+            <label className="an-check"><input type="checkbox" checked={Number(form.audience.newUserDays) === 7} onChange={(e) => setAud({ newUserDays: e.target.checked ? 7 : 0 })} disabled={locked} /> New users in their first 7 days</label>
             <label className="an-check"><input type="checkbox" checked={!!form.audience.betaOnly} onChange={(e) => setAud({ betaOnly: e.target.checked })} disabled={locked} /> Beta testers only</label>
             <div className="an-reach"><i className="fas fa-users"></i> {count ? <>Reaches <b>{count.count}</b> {count.count === 1 ? 'person' : 'people'}{form.channels.includes('email') ? <>, <b>{count.email}</b> by email</> : null}</> : 'Counting...'}</div>
           </div>

@@ -308,3 +308,23 @@ Built in both repos, one commit each (mobile: card, rules, badge, tests; backend
 - Existing accounts inside their first 7 days when this ships will see the card with whatever they have already done ticked, no celebration.
 
 **Checks:** mobile `npx tsc --noEmit` clean; `expo lint` 0 errors (11 old warnings); contrast audit 574 passed on Dark, Light and Teal (6 new rows per theme); `week-one.test.ts` all pass; `profile-view.test.ts` updated for the new badge and passes. Backend `npm test` 77/77. No emoji, em dash or "Transfer" in the new copy.
+
+## Part F progress note (22 Nov 2026)
+
+Extend, not rebuild. Round 10 Part D's announcements system was kept whole.
+
+**Reused as is:** the `Announcement` and `AnnouncementState` models, audience filter (`lib/announcements.js`), `GET /api/announcements/active`, seen/tap/dismiss, admin CRUD, audience count, test send, second-superadmin approval, end now, and `AnnouncementComposer.jsx` with its phone previews. Item 3 (replace the PIXLCO banner) was already done by Round 10: `import-legacy` turns it into an announcement. `/api/features` was extended, not replaced.
+
+**Added**
+- **Placement.** New `loader` channel (card on the Round 13 loader) next to `card` (Home banner) and `fullscreen`. `active` now returns `loaderCard` (`pickLoaderCard`). Full screen stays limited to outage, security and must update (Round 10 rule kept deliberately; the phone does not yet draw `loaderCard`).
+- **Audience.** `newUserDays` (the composer ticks 7 for "first 7 days"), matched from `createdAt`.
+- **Copy check** (`lib/copyCheck.js`, run inside `validate`, so create, edit, test and publish all hit it). Emoji and the em dash are blocked on everything; naira amounts are blocked when the announcement is marked `shareable`. Loader tips get the strict check too.
+- **Feature flags** (`lib/featureFlags.js`, `FeatureFlag`, `GET /api/admin/flags`, `PUT /api/admin/flags/:name`). Modes: on, off, percent. Unset = on. Names: `r13_home_cache` (A), `r13_avatar_v2` (B), `r13_insights_schedule` (C), `r13_context_search` (D), `r13_week_one` (E), `r13_announce_loader` (F), `r13_share_cards` (G) and `r13_savings_apps` (H) reserved. `GET /api/features` returns `flags` resolved for the caller. **Percentage rule:** bucket = first 4 bytes of sha256(`flagName:userId`) mod 10000, on when below percent x 100. It depends only on the flag and the account id, so it is stable across opens; raising the percentage only adds people; each flag has its own salt.
+- **Wired so far:** server side, `r13_insights_schedule` (the hourly insight push skips people the flag is off for), `r13_week_one` (the journey hold), `r13_announce_loader`. Phone side, `r13_week_one` gates the checklist card (`flagOn`). Flags only have effect where wired.
+- **Loader tips editable.** `LoaderTips` row, `GET /api/loader-tips` (phone), admin GET/PUT (min 10 active, 120 characters, copy check, stable ids). No row = the built-in 30.
+- **Audit log.** `AdminAudit`, written by the server for announcement create, edit, publish, delete, approve, end, import, flag changes and tip saves (who, when, summary, before and after). Append only: no route edits or deletes it and the model throws on update or delete. Each entry stores the hash of the one before; `GET /api/admin/audit-log?verify=1` reports a broken chain. **Honest limit:** this makes tampering detectable, not impossible; someone with direct database access can rewrite the whole chain, so keep database access to the owners. Writes are queued in one process; two server instances writing at once could fork the chain.
+- **Admin page.** New "team" tab on `/admin` (`TeamControls.jsx`): announcements (the existing composer), flags, loader tips, audit log. Flags, tips and audit routes use `superAdminAuth`, which reads the role from the database user, so hiding the tab is not the protection. The existing announcement routes keep `newsletterAuth` (superadmins and newsletter editors); say if editors should be removed.
+
+**Checks:** backend `npm test` 78/78 (new `featureFlags.test.js`, 50 checks: emoji, em dash, naira on shareable, new-user audience, loader pick, bucketing stability and spread, chain tamper detection, and a static check that every flag, tip and audit route requires `superAdminAuth` and none edits the log). Web `npm run build` passes. Mobile `tsc` clean.
+
+**Not done / not verified:** nothing run against MongoDB or a browser. The phone does not draw `loaderCard`, does not fetch `/api/loader-tips`, and does not gate Parts A, B and D on their flags yet. The access test is static plus the shared middleware; no HTTP test with a real non-admin token. Role names: the app has `user` and `superadmin` only, so "admin" means superadmin.

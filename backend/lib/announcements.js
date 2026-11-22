@@ -7,9 +7,11 @@
 // has an end date, one card on Home at a time (priority by kind, then newest).
 
 const { compareVersions } = require('./appVersion');
+const { checkCopy } = require('./copyCheck');
 
 const KINDS = ['update', 'feature', 'event', 'maintenance', 'outage', 'security', 'must_update'];
-const CHANNELS = ['card', 'email', 'fullscreen'];
+// card = Home banner; loader = the card on the Round 13 loader; fullscreen = once, full screen.
+const CHANNELS = ['card', 'loader', 'email', 'fullscreen'];
 const STATUSES = ['draft', 'scheduled', 'live', 'ended'];
 
 // Full-screen is only for these kinds.
@@ -61,6 +63,7 @@ function sanitizeAudience(raw) {
     signedUpTo: toDate(a.signedUpTo),
     activity: null,
     betaOnly: !!a.betaOnly,
+    newUserDays: Number(a.newUserDays) >= 1 ? Math.min(Math.floor(Number(a.newUserDays)), 90) : 0, // 7 = first week
   };
   const act = a.activity;
   if (act && ['active', 'inactive'].includes(act.mode) && Number(act.days) >= 1) {
@@ -102,6 +105,11 @@ function matchesAudience(user, filter, now = new Date()) {
     if (f.activity.mode === 'active' && !recent) return false;
     if (f.activity.mode === 'inactive' && recent) return false;
   }
+  if (f.newUserDays) {
+    // New users: signed up within the last N days (7 for "first 7 days").
+    const c = toDate(user.createdAt);
+    if (!c || now.getTime() - c.getTime() > f.newUserDays * DAY_MS || c.getTime() > now.getTime() + DAY_MS) return false;
+  }
   if (f.betaOnly && !user.betaTester) return false;
   return true;
 }
@@ -136,15 +144,17 @@ function validate(a, { forSchedule = false } = {}) {
   if (channels.includes('fullscreen') && !FULLSCREEN_KINDS.includes(a.kind)) {
     problems.push('Full-screen is only for outage, security and must update.');
   }
-  if (channels.includes('card') && String(a.body || '').length > LIMITS.body) problems.push(`The card message is over ${LIMITS.body} characters.`);
+  if ((channels.includes('card') || channels.includes('loader')) && String(a.body || '').length > LIMITS.body) problems.push(`The card message is over ${LIMITS.body} characters.`);
   if (String(a.emailBody || '').length > LIMITS.emailBody) problems.push('The email body is too long.');
   if (a.buttonLabel && !a.buttonLink) problems.push('A button needs a link.');
   if (a.buttonLink && !/^(https:\/\/|\/)/.test(a.buttonLink)) problems.push('The button link must start with https:// or be an in-app path.');
+  // Copy check: emoji and em dashes always, naira amounts on anything marked shareable.
+  problems.push(...checkCopy({ title: a.title, message: a.body, 'email body': a.emailBody, 'button label': a.buttonLabel }, { shareable: !!a.shareable }));
   const starts = toDate(a.startsAt), ends = toDate(a.endsAt);
-  if ((channels.includes('card') || channels.includes('fullscreen')) && !ends) problems.push('Every card needs an end date.');
+  if ((channels.includes('card') || channels.includes('loader') || channels.includes('fullscreen')) && !ends) problems.push('Every card needs an end date.');
   if (starts && ends && ends <= starts) problems.push('The end must be after the start.');
   if (forSchedule) {
-    if (channels.includes('card') && !String(a.body || '').trim()) problems.push('A card needs a message.');
+    if ((channels.includes('card') || channels.includes('loader')) && !String(a.body || '').trim()) problems.push('A card needs a message.');
     if (channels.includes('email') && !String(a.emailBody || a.body || '').trim()) problems.push('An email needs a body.');
     if ((channels.includes('email') || channels.includes('fullscreen')) && !a.testedAt) {
       problems.push('Send yourself a test first. It is required before scheduling email or full-screen.');
@@ -170,6 +180,18 @@ function canApprove(a, approver) {
 // states: map of announcementId -> { dismissed, ... } for this user.
 function pickActiveCard(announcements, states, user, now = new Date()) {
   const eligible = (announcements || []).filter((a) => (a.channels || []).includes('card')
+    && effectiveStatus(a, now) === 'live'
+    && !(states && states[String(a._id)] && states[String(a._id)].dismissed)
+    && matchesAudience(user, a.audience, now));
+  eligible.sort((x, y) => (KIND_PRIORITY[x.kind] - KIND_PRIORITY[y.kind])
+    || (toDate(y.startsAt || y.createdAt) - toDate(x.startsAt || x.createdAt)));
+  return eligible[0] || null;
+}
+
+// The card for the loader screen: same rules as the Home card, its own channel, so a loader
+// card never has to be a Home banner as well.
+function pickLoaderCard(announcements, states, user, now = new Date()) {
+  const eligible = (announcements || []).filter((a) => (a.channels || []).includes('loader')
     && effectiveStatus(a, now) === 'live'
     && !(states && states[String(a._id)] && states[String(a._id)].dismissed)
     && matchesAudience(user, a.audience, now));
@@ -216,5 +238,5 @@ const TEMPLATES = [
 module.exports = {
   KINDS, CHANNELS, STATUSES, FULLSCREEN_KINDS, PRODUCT_EMAIL_KINDS, KIND_PRIORITY, LIMITS, TEMPLATES, WEEK_MS,
   isServiceKind, platformOf, sanitizeAudience, matchesAudience, effectiveStatus, needsSecondApproval,
-  validate, canApprove, pickActiveCard, pickFullscreen, emailEligible, emailRecipients,
+  validate, canApprove, pickLoaderCard, pickActiveCard, pickFullscreen, emailEligible, emailRecipients,
 };

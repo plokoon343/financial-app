@@ -276,3 +276,35 @@ Built in both repos, one commit each. The Money search and context lines are dra
 - No screenshots on a device (nothing from these rounds has run on one). No push, no EAS build, no OTA.
 
 **Checks:** mobile `npx tsc --noEmit` clean; `expo lint` 0 errors (11 old warnings); contrast audit 556 passed on Dark, Light and Teal (7 new rows per theme); `scripts/context-search.test.ts` 35 passed (counts, variants as one merchant, people, agreement with the tiles, bill line edge cases); `money-view.test.ts` 62 passed. Backend `npm test` 77/77 files, including new `rowIdentity.test.js` and variant cases in `insightFeed.test.js`. No emoji, em dash or "Transfer" row title in the new copy.
+
+## Part E progress note (22 Nov 2026)
+
+Built in both repos, one commit each (mobile: card, rules, badge, tests; backend: the journey hold). No push, no build, no OTA.
+
+**Crowding decision: the checklist takes over the overlapping journey moments while it is visible.** Home already has the journey card, the announcement slot, the Home insight card and Quick look. The checklist adds nothing to the hero area: it sits in the journey's own slot, directly above the journey card, as one compact card (progress bar, the next step, "See all steps"). While it shows:
+- Journey day 2 "Teach it once" (fix a category, same job as "Sort Other") and day 3 "Set your first budget" are held. The phone asks `GET /api/journey/today?checklist=1`, the server drops those two moments from the pick (`journey.withoutChecklistOverlap`), and the phone also refuses them if an older server ignores the flag. A held moment is not consumed, so if the person closes the card, finishes it, or day 7 passes, the moment can still arrive inside its normal window.
+- Day 5 "Any bank missing?" is not held: no checklist step is about banks, so nothing duplicates. The brief's wording named day 5 as overlapping; it does not, so it stays.
+- Announcement slot, Home insight card and Quick look are untouched: they are not first-run jobs.
+- The Profile "Finish setting up" list is a different list on a different screen and is untouched.
+- Result: a person never sees "set a budget" in the checklist and as a journey card on the same screen, and at most one first-run card shows (checklist, or the journey card for a non-overlapping moment, which shows below it only for moments like day 5; day 1 and day 0 summaries still show as before).
+- Tests: backend `journey.test.js` (79 pass; held pick on day 3 never offers a budget or fix-a-category card, a card already claimed today is not shown while held, day 3 is still served once the hold is off). Mobile `scripts/week-one.test.ts` (no frame has the checklist and an overlapping moment; the phone list is compared with the backend list when both repos sit side by side).
+
+**Window and dismissal.** Sign-up time comes from the account id (an ObjectId carries its creation time, same trick as "Member since"), so no server change was needed. Visible on days 0 to 6, hidden from day 7, when dismissed, or when all five are done. If the id cannot be read the card stays away. State (dismissed, done steps, complete) is kept per account in MMKV, so Home draws or omits it on the first frame. Done steps latch: a budget from last month or a deleted card does not un-tick a step.
+
+**How each step is detected (all real state, loaded on Home focus)**
+1. Allow notifications: `Notifications.getPermissionsAsync()` is `granted`. Opens Setup check.
+2. Sort Other: the on-phone sorted counter (`recordSorted`, called when a category is really saved from Money or the review screen) is at least 1. Also done if there are transactions and none left in Other (nothing to sort); with no transactions it stays open. This is the one soft rule: the counter counts any sort, not only rows that were in Other. Opens the review screen.
+3. Set a budget: Home's budgets for this month, at least one. Opens Grow.
+4. Build your avatar: a saved avatar config exists for the account. Opens the builder.
+5. Share a card: a card record exists in the phone's shared-cards store, which is written only after a card image was captured and handed to the system share sheet. **The server records no shares (Round 11), and Android does not tell the app whether the person sent it or closed the sheet, so this means "opened the share sheet with a real card", not "delivered".** Stated that way in the code and here; it is not claimed as more.
+
+**Celebration.** A step that turns done while Home is open or on return to Home gets a success haptic and the avatar in Proud for 4 seconds (`flashProud`, then the real mood returns). The face swap is a still change, so reduce motion needs no variant. The first look at the card celebrates nothing (what was already done is not news). All five gives the stronger haptic and the card switches to "All five done" until it is closed.
+
+**Badge, through the existing badge engine.** New badge `week_one` ("Week one: finish all five Getting started steps in your first week") in `profileView` BADGES, earned by `earnedNow({ weekOneDone })`. `weekOneDone` is the `complete` flag the checklist sets only when all five are done inside the first 7 days, so it is genuinely earnable the way the other eleven are, and it goes through the same kept-badges store, shelf and "badge earned today" stamp that makes the avatar Proud. **No XP is paid.** The XP ledger is server-side and only pays for actions the server records; three of these five (notifications, avatar, share) live only on the phone, so the server cannot defend an award, the same reason `card_shared` has no award path. Not earnable after day 7 by design.
+
+**Not done / not verified**
+- No device screenshots (nothing from Rounds 11 to 13 has run on a device); the card is not on a board. It follows Round 11 card styling.
+- The badge lives on the phone (kept list), like the other badges, so it does not follow the account to a new phone until the facts rebuild; `complete` itself is not rebuilt on a new phone.
+- Existing accounts inside their first 7 days when this ships will see the card with whatever they have already done ticked, no celebration.
+
+**Checks:** mobile `npx tsc --noEmit` clean; `expo lint` 0 errors (11 old warnings); contrast audit 574 passed on Dark, Light and Teal (6 new rows per theme); `week-one.test.ts` all pass; `profile-view.test.ts` updated for the new badge and passes. Backend `npm test` 77/77. No emoji, em dash or "Transfer" in the new copy.

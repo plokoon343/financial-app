@@ -10610,7 +10610,7 @@ async function journeySnapshot(u, now) {
 }
 
 // The moment for this person today (claims the day for it unless claim is false).
-async function journeyToday(u, now, { channel = 'card', claim = true } = {}) {
+async function journeyToday(u, now, { channel = 'card', claim = true, holdOverlap = false } = {}) {
   const cfg = await journeyConfig();
   if (!cfg.enabled) return null;
   const idx = journey.dayIndex(u.createdAt, now);
@@ -10618,7 +10618,8 @@ async function journeyToday(u, now, { channel = 'card', claim = true } = {}) {
   const snap = await journeySnapshot(u, now);
   for (let attempt = 0; attempt < 2; attempt++) {
     const served = await JourneyState.find({ userId: u._id }, { momentId: 1, claimDay: 1, status: 1, pushedAt: 1 }).lean();
-    const r = journey.pick({ moments: cfg.moments, snap, served, now, channel, journeyDays: cfg.journeyDays });
+    const moments = holdOverlap ? journey.withoutChecklistOverlap(cfg.moments) : cfg.moments;
+    const r = journey.pick({ moments, snap, served, now, channel, journeyDays: cfg.journeyDays });
     if (!r || !r.fresh || !claim) return r;
     try {
       await JourneyState.create({ userId: u._id, momentId: r.moment.id, claimDay: nudges.lagosDay(now), status: 'shown', shownAt: now });

@@ -225,7 +225,14 @@ function pushNow(m, now, quiet) {
   return h >= m.push.fromHour && h < m.push.toHour && !inQuiet(h, quiet);
 }
 
+// Round 13 Part E: while the phone shows the week-one "Getting started" checklist it owns these jobs
+// (fix a category = "Sort Other", set a budget), so these moments are held back, not consumed.
+// Mirrors OVERLAPPING_JOURNEY in the app (finpilot-mobile src/lib/weekOne.ts); a test pins the list.
+const CHECKLIST_OVERLAP = ['day2_rule', 'day3_budget'];
+const withoutChecklistOverlap = (moments) => moments.filter((m) => !CHECKLIST_OVERLAP.includes(m.id));
+
 module.exports = {
+  CHECKLIST_OVERLAP, withoutChecklistOverlap,
   DAY, QUIET_FLOOR, DEFAULT_JOURNEY_DAYS, TRIGGERS, CHECKS, SKIPS, REQUIRES,
   sanitizeMoment, mergeMoments, dayIndex, isDue, qualifies, pick, inQuiet, pushText, pushNow, copyOk,
 };

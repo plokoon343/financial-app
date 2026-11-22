@@ -164,5 +164,24 @@ const dayOf = (log, id) => log.filter((l) => l.id === id).map((l) => l.day);
   check('titles fit the card (60)', MOMENTS.every((m) => !m.card || m.card.title.length <= 60));
 }
 
+// 9. Round 13 Part E: while the week-one checklist is up, its overlapping moments are held, never served.
+{
+  const held = journey.withoutChecklistOverlap(MOMENTS);
+  check('overlap list is the budget and fix-a-category moments', journey.CHECKLIST_OVERLAP.join() === 'day2_rule,day3_budget');
+  check('held moments are removed, others kept', !held.some((m) => journey.CHECKLIST_OVERLAP.includes(m.id)) && held.some((m) => m.id === 'day5_bank') && held.length === MOMENTS.length - 2);
+  const log = simulate({}, { moments: held });
+  check('no budget or fix-a-category card on any of the 7 checklist days', !log.some((l) => l.day < 7 && journey.CHECKLIST_OVERLAP.includes(l.id)));
+  check('day 3 is free, not consumed: with the checklist gone the moment is still served inside its window', dayOf(simulate({}), 'day3_budget').length === 1);
+  check('the missing-bank moment is untouched', dayOf(log, 'day5_bank').join() === '5');
+  // A day-3 account with no budget: with the hold it is not offered, without it it is.
+  const now = new Date(CREATED.getTime() + 3 * DAY + 3 * 3600000);
+  const snap = { createdAt: CREATED, plan: 'free', hasTxns: true, budgetSet: false, lastActiveAt: now, txns: [] };
+  check('unheld, day 3 offers one of the overlapping cards', journey.CHECKLIST_OVERLAP.includes(((journey.pick({ moments: MOMENTS, snap, served: [], now }) || {}).moment || {}).id));
+  const r = journey.pick({ moments: held, snap, served: [], now });
+  check('held, day 3 offers none of them', !r || !journey.CHECKLIST_OVERLAP.includes(r.moment.id));
+  const claimed = [{ momentId: 'day3_budget', claimDay: nudges.lagosDay(now), status: 'shown' }];
+  check('a budget card already claimed today is not shown while held', journey.pick({ moments: held, snap, served: claimed, now }) === null);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

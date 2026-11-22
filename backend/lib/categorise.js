@@ -31,6 +31,7 @@ const { matchMerchant } = require('./merchants');
 const { catalogueMatch } = require('./merchantCatalogue');
 const { keywordMatch } = require('./categorize');
 const { classifyKind, KIND_TYPES } = require('./txnKinds');
+const { classifySavings, isAjoCredit } = require('./savingsApps');
 const { extractCounterparty, contactKey } = require('./counterparty');
 const { deriveCategoryKey } = require('./merchantKey');
 const { cleanName, looksLikeBusiness, looksLikePerson } = require('./cleanName');
@@ -159,6 +160,18 @@ function categorise({ txn = {}, user = null, maps = null } = {}) {
     return result(fallback, 'default', { kind, guessed: false });
   }
   if (kind === 'reversal' && !isExpense) return result('Refund', 'default', { kind, guessed: false });
+  // Savings and investment apps (Round 13 Part H). A debit to one is money moved, a credit
+  // back is not income, and only a credit that says interest, returns or dividend is income.
+  // An Ajo or contribution payout is another person's money passing through: it is left as
+  // an unplaced credit so it stays in Quick look for the user to say what it was.
+  if (!own) {
+    if (kind === 'savings_out' || kind === 'savings_back') return result('Savings', 'default', { kind, guessed: false });
+    if (!isExpense && !kind) {
+      const sv = classifySavings({ type: base, description });
+      if (sv.interest) return result(sv.app.id === 'owealth' ? 'OWealth Interest' : 'Interest and returns', 'keyword', { guessed: false });
+      if (!sv.app && isAjoCredit(description)) return result('Other Income', 'default', { guessed: true });
+    }
+  }
   const kindExtra = own ? { kind: 'internal_transfer' } : (kind ? { kind } : {});
 
   // 4. A merchant name the user has accepted twice maps to the category that

@@ -75,6 +75,8 @@ const CATEGORIES = [
   // 14) and a second, overlapping "Interest" category would just split one signal
   // into two for no gain.
   { id: 'OWealth Interest', name: 'OWealth Interest', group: 'Income', icon: 'trending-up', colorToken: 'owealthInterest', effect: 'Income', budgetable: false },
+  // Round 13 Part H: a credit from a savings or investment app whose alert says interest, returns or a dividend. Read from the text by rules.
+  { id: 'Interest and returns', name: 'Interest and returns', group: 'Income', icon: 'trending-up', colorToken: 'investment', effect: 'Income', budgetable: false },
   { id: 'Gift', name: 'Gift', group: 'Income', icon: 'gift', colorToken: 'gift', effect: 'Income', budgetable: false },
   { id: 'Refund', name: 'Refund', group: 'Income', icon: 'return-down-back', colorToken: 'refund', effect: 'Income', budgetable: false },
   { id: 'Other Income', name: 'Other Income', group: 'Income', icon: 'ellipsis-horizontal', colorToken: 'otherIncome', effect: 'Income', budgetable: false },

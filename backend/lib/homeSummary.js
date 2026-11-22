@@ -53,10 +53,17 @@ const safeToSpendFor = (monthlyIncome, available) =>
 // The number explainer (round6 Block 9): the lines that add up to safe-to-spend,
 // in the order the figure is actually worked out, so tapping the hero can show its
 // own working instead of asking the user to trust a single number.
-function safeToSpendBreakdown({ have, monthExpense, billsDue, over, safeToSpend }) {
+function safeToSpendBreakdown({ have, monthExpense, billsDue, over, safeToSpend, monthSaved = 0 }) {
+  // Round 13 Part H: money moved to savings or investments is not spending, but it is no
+  // longer in the account either, so it is its own line. Money that came back from savings
+  // this month (a negative net) adds to what can be spent.
+  const savedLine = round(monthSaved) === 0 ? [] : [monthSaved > 0
+    ? { label: 'Minus what you moved to savings', amount: -round(monthSaved) }
+    : { label: 'Plus what came back from savings', amount: round(-monthSaved) }];
   return [
     { label: 'Money you have this month', amount: round(have) },
     { label: 'Minus what you have spent', amount: -round(monthExpense) },
+    ...savedLine,
     { label: 'Minus bills and subscriptions still due', amount: -round(billsDue) },
     over > 0
       ? { label: 'You are over by', amount: -over, isResult: true }
@@ -64,19 +71,19 @@ function safeToSpendBreakdown({ have, monthExpense, billsDue, over, safeToSpend 
   ];
 }
 
-function homeSummary({ now = new Date(), monthlyIncome = 0, monthIncome = 0, monthExpense = 0, bills = [], subs = [], monthTxnCount = 0, lastSyncAt = null } = {}) {
+function homeSummary({ now = new Date(), monthlyIncome = 0, monthIncome = 0, monthExpense = 0, bills = [], subs = [], monthTxnCount = 0, lastSyncAt = null, monthSaved = 0 } = {}) {
   const daysLeft = daysLeftInMonth(now);
   const billsDue = billsDueThisMonth(now, bills, subs);
   const incomeSet = monthlyIncome > 0;
   let safeToSpend = null, dailyAllowance = null, over = 0, breakdown = null;
   if (incomeSet) {
     const have = Math.max(monthlyIncome, monthIncome);
-    const left = have - monthExpense - billsDue;
+    const left = have - monthExpense - billsDue - monthSaved;
     safeToSpend = safeToSpendFor(monthlyIncome, left);
     over = left < 0 ? round(-left) : 0;
     // Nearest 50 naira reads as a daily allowance, not false precision.
     dailyAllowance = Math.round(safeToSpend / daysLeft / 50) * 50;
-    breakdown = safeToSpendBreakdown({ have, monthExpense, billsDue, over, safeToSpend });
+    breakdown = safeToSpendBreakdown({ have, monthExpense, billsDue, over, safeToSpend, monthSaved });
   }
   return {
     incomeSet, safeToSpend, dailyAllowance, over, billsDue, daysLeft, breakdown,

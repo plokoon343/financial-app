@@ -8,9 +8,15 @@
 //   debt_repayment : repaying a loan/debt: not discretionary spend
 //   reversal       : a refund/reversal credit: not income
 //   failed         : a failed/declined transaction: it never happened
+//   savings_out    : money moved to a savings or investment app (Round 13 Part H): still the
+//                    user's money, so not spending
+//   savings_back   : money coming back from one: not income. Only a credit that clearly
+//                    says interest, returns or dividend is income (see lib/savingsApps)
 // Conservative keyword rules: when unsure, we leave the row as ordinary
 // income/expense (a misclassify here would hide a real number, so we err toward
 // keeping it).
+
+const { classifySavings } = require('./savingsApps');
 
 const lc = (s) => (s || '').toString().toLowerCase();
 
@@ -66,12 +72,15 @@ function classifyKind({ type, description, category } = {}) {
     if (REVERSAL.test(text)) return 'reversal';
     // A disbursement, or a credit clearly from a lending app, is borrowed money.
     if (LOAN_IN.test(text) || LENDERS.test(text)) return 'loan_in';
-    return null;
+    // Loans were decided above, so a fintech that saves and lends never has a
+    // disbursement read as savings.
+    return classifySavings({ type: 'income', description }).kind;
   }
 
   // expense
   // Repayment language, or a debit to a known lender, is paying down debt, not spend.
   if (DEBT_REPAY.test(text) || (LENDERS.test(text) && /\b(loan|repay|debit|deduction|due)\b/.test(text))) return 'debt_repayment';
+  if (classifySavings({ type: 'expense', description }).kind === 'savings_out') return 'savings_out';
   // Cash from the narration only (never the category, which lumps card purchases in
   // with withdrawals), and never when the narration reads like a purchase.
   if (CASH_OUT.test(desc) && !CARD_PURCHASE.test(desc)) return 'cash_withdrawal';
@@ -79,6 +88,6 @@ function classifyKind({ type, description, category } = {}) {
 }
 
 // The kinds this module produces (for enum/validation reuse).
-const KIND_TYPES = ['cash_withdrawal', 'loan_in', 'debt_repayment', 'reversal', 'failed'];
+const KIND_TYPES = ['cash_withdrawal', 'loan_in', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back'];
 
 module.exports = { classifyKind, KIND_TYPES };

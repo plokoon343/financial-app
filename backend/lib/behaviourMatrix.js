@@ -23,6 +23,8 @@
 //
 // Pure and dependency-free.
 
+const { classifySavings } = require('./savingsApps');
+
 const lc = (s) => String(s || '').toLowerCase();
 
 const EFFECTS = ['Income', 'Spending', 'Own move', 'Cancelled', 'Debt'];
@@ -157,6 +159,14 @@ function classify(txn = {}, context = {}) {
       needsLink: 'ownMove',
       ask: certain ? null : { type: 'ownMove', question: 'Did this go to another account of yours?' },
     };
+  }
+
+  // Round 13 Part H: money back from a savings or investment app is the user's own money
+  // returning, not income. Only a credit that says interest, returns or a dividend is income.
+  if (credit) {
+    const sv = classifySavings({ type: 'income', description: text });
+    if (sv.kind === 'savings_back') return { row: 29, effect: 'Own move', shownAs: `Back from ${sv.app.name}`, needsLink: null, ask: null };
+    if (sv.interest) return { row: 22, effect: 'Income', shownAs: 'Interest and returns', needsLink: null, ask: null, group: 'monthly' };
   }
 
   // Row 22: interest. Real income, but grouped so daily kobo credits do not fill the

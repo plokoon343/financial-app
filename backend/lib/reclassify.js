@@ -23,7 +23,7 @@ const { mentionsSelf } = require('./internalTransfers');
 // rule above: that pairing is a link between two rows, decided by
 // lib/internalTransfers, not by one row's narration. The self-transfer check below
 // is the one deliberate, narrow exception - see narrationIsSelfTransfer.
-const MACHINE_KINDS = ['cash_withdrawal', 'loan_in', 'debt_repayment', 'reversal', 'failed'];
+const MACHINE_KINDS = ['cash_withdrawal', 'loan_in', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back'];
 // Categories the machine assigns when it has nothing better; anything else is either
 // a user's choice or a confident merchant match, and is kept.
 const MACHINE_CATEGORIES = ['', 'Other', 'Other Income', 'ATM/POS', 'Transfer'];

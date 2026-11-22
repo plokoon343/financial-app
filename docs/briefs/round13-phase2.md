@@ -350,3 +350,47 @@ Nothing here has been seen on a device or run against MongoDB. Checks: mobile `n
 **Avatar mood snapshot.** A card shows the face as it is at the moment the sheet opens, frozen into the PNG: `faceFor()` is read once (a ref, not live state), so nothing on the card or in a saved My cards image can change later. Celebration cards wear their own face regardless of today's mood (birthday: Party with the hat; goal, streak, badge: Proud), because that is what the card says. Every other card wears today's mood at share time. The mood name is kept on the My cards record as a label only.
 
 **Open.** The avatar corner on illustrated cards (position over the picture, 40 px feed and 56 px story) and the two-line footer (site, then code) were sized by hand and never rendered; check all cards in feed and story on a phone. The Save image folder picker and the WhatsApp hand-off are untested on a device.
+
+## Part H progress note (22 Nov 2026)
+
+Logic track, built through the existing machinery: a new kind pair in `lib/txnKinds.js`, a branch in `lib/categorise.js` step 3, the app list as data (`data/savingsApps.json`, editable from the admin page), and the figures in `lib/savingsFigures.js`. No parallel classifier. Backend `npm test` 80/80, mobile `tsc` and `expo lint` clean (0 errors), web build passes. Not run against production, nothing pushed, no EAS build or OTA.
+
+**The rules added** (each is a line in `lib/savingsApps.test.js`, 83 checks)
+1. The list: 11 entries (PiggyVest, Cowrywise, Risevest, Zedvest or Zedcrest, Bamboo, Trove, Chaka, Kuda Save, OPay OWealth, Palmpay CashBox, bank savings pockets), each with payment names and sender IDs, and flags for dollar platform and "also lends". Names are plain text (escaped, spaces made flexible, 4 to 40 characters), never regular expressions, so an admin typo cannot make a wide or slow pattern.
+2. Multi-product brands (Kuda, OPay, Palmpay) match only on a savings product name ("kuda save", "owealth", "cashbox"), never the bare brand. Bamboo and Trove match only with a product word, so "Bamboo Restaurant" stays spending.
+3. A debit naming an app becomes `savings_out`: "Moved to savings or investments". Not spending, left out of category charts and the income and expense totals (those read `type` income and expense only), counted in "Saved this month".
+4. A credit naming an app becomes `savings_back`: "Back from savings or investments". Not income.
+5. A credit naming an app whose text says interest, returns, dividend or investment returns stays income, category "Interest and returns" (OWealth keeps its own "OWealth Interest"). The words are read from the text; "returned" is a reversal, not returns; a maturity payout that does not say interest is money back. AI is not involved anywhere.
+6. Precedence: failed, then reversal, then loan, then savings. A reversed or failed savings debit never becomes `savings_out`; a loan word or a known lender beats savings, so a fintech disbursement is never swallowed (it stays `loan_in` or, if unrecognised, unplaced in Quick look).
+7. A fee, penalty or charge on a savings app stays spending (a real cost).
+8. Auto-save debits (auto-save, auto-debit, scheduled, recurring, daily, weekly, monthly) are the same kind with an auto flag; two or more in a month group as "Auto-save to PiggyVest, 12 this month" (`autoSaveGroups`).
+9. Ajo, esusu, thrift, contribution or cooperative credits with no app named are never savings or interest: they stay "Other Income", guessed, so they sit in Quick look for the user to say what they were.
+10. A user rule and a contact label still win (steps 1 and 2 of categorise); own-account internal transfers still win over this branch.
+11. The app's own alert and the bank or wallet row for the same withdrawal (same amount, within 3 days, same app) count once, the bank or wallet row kept. A savings debit that bounced (a reversal naming the app) takes away from Put in.
+12. `behaviourMatrix` agrees: a credit from an app is an own move, app interest is income (it used to read every OWealth credit as income).
+
+**Put in.** Per app: moved in minus taken out, from the user's own alerts, never shown below zero (`takenOutMore` says so in words). Labelled "Put in"; a test fails if a figure is called balance or worth. Dollar platforms carry the naira that left the bank only, with a note, and no dollar or conversion field exists. A hand-typed balance is stored apart (`PUT /api/savings/entered/:appId`), returned as "You entered" with its date, and never added to or compared with Put in. Plan shows the card (`SavingsCard`).
+
+**Insights.** Feed line "You moved N% of your income to savings this month" (a percentage only, from net moved over month income, capped at 100, only with income and a positive net), kind `savings`, hideable like other kinds. Share cards were not changed.
+
+**The nine items in the brief**
+1 List and admin page: done (Admin, Team, Savings apps; audit logged; reset to the starting list). 2 Debit kind: done. 3 Credit kind: done. 4 Interest: done. 5 Put in and You entered: done on the server and the Plan card; the phone has no entry field yet. 6 Dollar platforms: done. 7 Auto-save grouping: figures done (`autoSaveGroups`); the grouped row in the Money list is not drawn yet. 8 Insight and Plan card: done; the share-card percentage is not added. 9 Edge cases: below.
+
+**Edge cases (tests, all pass)**
+1. PiggyVest withdrawal into an OPay wallet then the bank: four rows (app alert, OPay credit, OPay debit to own bank, bank credit). The last two are an own-account pair and sit in no total; the app's own copy is ignored; taken out is 50,000 once, put in is 30,000 after an 80,000 deposit. Not covered: if the OPay hop was never imported, the bank credit reads "from ONUKOGU ... OPay" with no PiggyVest in the text and can still look like income. That is the Round 12 Part G one-sided self-transfer gap, unchanged.
+2. A failed debit becomes `failed`; a reversal credit stays `reversal` and nets the debit to zero Put in.
+3. Emergency withdrawal with a fee: the credit that arrives is money back; the fee is spending. Put in falls by the net received, so a withdrawal that loses principal to a fee understates what left Put in. We cannot see the gross.
+4. Ajo or contribution payout: not savings, not interest, left as unplaced "Other Income" for the user. The existing ajo card only asks about money sent, so no new question card was added; the row shows in the "needs a category" count.
+5. Fintech loan: `loan_in` (known lender or loan word, including next to a savings word); a loan repayment stays `debt_repayment`; the bare brand never matches. Loans stay phase 3.
+The brief's list has five cases under item 9; the other checks (auto-save, dollar, entered balance, insight, list rules, safe to spend) are in the same test file.
+
+**Knock-on figures that move** (deliberate)
+- Safe to spend (Home, Plan and Cashflow share `computeSafeToSpend`): savings no longer count as spending, but the money has left the account, so the net moved this month is its own line, "Minus what you moved to savings" (or "Plus what came back from savings"). A debit to savings gives the same safe to spend as before; only the "spent" line is lower. What changes is credits back: before, a withdrawal was income and only raised the figure when income beat the stated monthly income; now it always adds. A user with a large withdrawal sees safe to spend rise.
+- Income report and average income: `savings_back` is no longer income, so averages fall for anyone whose withdrawals were counted as income. Interest and returns still count.
+- Category charts and totals: `savings_out` is no longer in the Savings slice or any spending total.
+- Archetype (mobile): the Ajo reading read the Savings category among expense rows and would have gone to zero; it now adds `savings_out` rows. "Kept" rates (voice, recap) rise by what was moved to savings, which matches the brief.
+- There was no "Saved this month" figure before; the only older savings signal was the Savings category.
+- Existing rows are not touched until the user runs the reclassify-kinds route or a rescan; new alerts and imports pick the kind up at once (the three server call sites already use `classifyKind`). OPay statement OWealth churn is still marked internal by the statement parser and so is not counted in Put in.
+- Flag `r13_savings_apps` hides the card and the insight only; rows already classified keep their kind, because reverting them would put savings back into spending.
+
+**Left for later:** the "You entered" field on the phone, the grouped auto-save row in the Money list, a percentage on share cards, and a rescan of old history.

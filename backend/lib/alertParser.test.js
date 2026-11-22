@@ -67,7 +67,7 @@ check('owealth interest is its own category, not Investment', parseAlert('Credit
 for (const [text, want] of [
   ['OWealth: You earned ₦2.99 interest today', { amount: 2.99, category: 'OWealth Interest' }],
   ['OPay: Interest Earned NGN0.73', { amount: 0.73, category: 'Investment' }],
-  ['PiggyVest: interest on your savings NGN150.20', { amount: 150.2, category: 'Investment' }],
+  ['PiggyVest: interest on your savings NGN150.20', { amount: 150.2, category: 'Interest and returns' }],
   ['Daily interest NGN1.05 has been added', { amount: 1.05, category: 'Investment' }],
 ]) {
   const r = parseAlert(text, { source: 'notification' });

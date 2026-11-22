@@ -21,7 +21,7 @@ const FLAGS = {
   r13_week_one: 'Part E: week-one checklist (and the journey hold it causes)',
   r13_announce_loader: 'Part F: announcement card on the loader',
   r13_share_cards: 'Part G: share cards (reserved, not built yet)',
-  r13_savings_apps: 'Part H: savings and investment apps (reserved, not built yet)',
+  r13_savings_apps: 'Part H: savings and investment apps card and insight (rows already classified keep their kind)',
 };
 const FLAG_NAMES = Object.keys(FLAGS);
 const MODES = ['on', 'off', 'percent'];

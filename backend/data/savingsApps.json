@@ -1,0 +1,17 @@
+{
+  "lastUpdated": "2026-11-22",
+  "note": "Savings and investment apps (Round 13 Part H). 'names' are payment names read from alert text (case and spacing ignored); 'senders' are SMS or email sender IDs. Edit from the admin page; this file is the starting list.",
+  "apps": [
+    { "id": "piggyvest", "name": "PiggyVest", "group": "savings", "dollar": false, "offersLoans": false, "names": ["piggyvest", "piggy vest", "piggybank"], "senders": ["PIGGYVEST"] },
+    { "id": "cowrywise", "name": "Cowrywise", "group": "investment", "dollar": false, "offersLoans": false, "names": ["cowrywise", "cowry wise"], "senders": ["COWRYWISE"] },
+    { "id": "risevest", "name": "Risevest", "group": "investment", "dollar": true, "offersLoans": false, "names": ["risevest", "rise vest", "rise investment"], "senders": ["RISEVEST"] },
+    { "id": "zedvest", "name": "Zedvest", "group": "investment", "dollar": false, "offersLoans": false, "names": ["zedvest", "zed vest", "zedcrest"], "senders": ["ZEDVEST", "ZEDCREST"] },
+    { "id": "bamboo", "name": "Bamboo", "group": "investment", "dollar": true, "offersLoans": false, "names": ["bamboo invest", "bamboo investment", "bamboo app", "bamboo technologies", "bamboo securities", "bamboo.co"], "senders": ["BAMBOO"] },
+    { "id": "trove", "name": "Trove", "group": "investment", "dollar": true, "offersLoans": false, "names": ["trove finance", "trove app", "trove technologies"], "senders": ["TROVE"] },
+    { "id": "chaka", "name": "Chaka", "group": "investment", "dollar": true, "offersLoans": false, "names": ["chaka"], "senders": ["CHAKA"] },
+    { "id": "kudasave", "name": "Kuda Save", "group": "savings", "dollar": false, "offersLoans": true, "names": ["kuda save", "kuda savings", "kuda spend and save", "kuda spend & save", "kuda fixed savings", "kuda vault"], "senders": [] },
+    { "id": "owealth", "name": "OPay OWealth", "group": "savings", "dollar": false, "offersLoans": true, "names": ["owealth", "o-wealth", "opay savings", "opay safebox", "opay spend and save", "opay spend & save", "opay fixed"], "senders": [] },
+    { "id": "cashbox", "name": "Palmpay CashBox", "group": "savings", "dollar": false, "offersLoans": true, "names": ["cashbox", "cash box", "palmpay savings"], "senders": [] },
+    { "id": "bankpockets", "name": "Bank savings pockets", "group": "savings", "dollar": false, "offersLoans": false, "names": ["savings pocket", "target savings", "safelock", "safe lock", "safebox", "savebox", "save box", "flex naira", "flex savings", "fixed savings", "auto-save", "autosave", "auto save", "spend and save", "spend & save", "spend+save"], "senders": [] }
+  ]
+}

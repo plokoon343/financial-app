@@ -73,7 +73,7 @@ check('no args', classifyKind(), null);
 check('payee not lender', kind('expense', 'Transfer to ADVANCE ENTERPRISES', 'Shopping'), null);
 
 // --- KIND_TYPES surface ------------------------------------------------------
-check('kind types count', KIND_TYPES.length, 5);
+check('kind types count', KIND_TYPES.length, 7);
 assert.ok(KIND_TYPES.includes('loan_in') && KIND_TYPES.includes('debt_repayment'), 'KIND_TYPES complete');
 passed += 1;
 

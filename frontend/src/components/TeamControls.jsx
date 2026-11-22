@@ -68,6 +68,49 @@ function Tips({ flash }) {
   );
 }
 
+function SavingsApps({ flash }) {
+  const [list, setList] = useState(null);
+  const [custom, setCustom] = useState(false);
+  const load = useCallback(() => axios.get(`${API_URL}/api/admin/savings-apps`, auth()).then((r) => {
+    setList(r.data.apps.map((a) => ({ ...a, namesText: (a.names || []).join(', '), sendersText: (a.senders || []).join(', ') }))); setCustom(!!r.data.custom);
+  }).catch(() => flash('Could not load the list.', 'error')), [flash]);
+  useEffect(() => { load(); }, [load]);
+  const set = (i, patch) => setList(list.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  const save = async () => {
+    try {
+      await axios.put(`${API_URL}/api/admin/savings-apps`, { apps: list.map((a) => ({ id: a.id, name: a.name, group: a.group, dollar: !!a.dollar, offersLoans: !!a.offersLoans, active: a.active !== false, names: a.namesText, senders: a.sendersText })) }, auth());
+      flash('Saved. New alerts use the list within a minute. Rows already saved keep their kind until a rescan.'); load();
+    } catch (e) { flash(e.response?.data?.message || 'Could not save.', 'error'); }
+  };
+  const reset = async () => {
+    try { await axios.put(`${API_URL}/api/admin/savings-apps`, { apps: null }, auth()); flash('Back to the starting list.'); load(); }
+    catch (e) { flash(e.response?.data?.message || 'Could not reset.', 'error'); }
+  };
+  if (!list) return <p style={muted}>Loading...</p>;
+  return (
+    <div>
+      <p style={muted}>Money moved to these apps is not spending and money back is not income. Type the names as they appear in bank alerts, separated by commas (4 to 40 characters each; case and spaces do not matter). Apps that also lend, like Kuda, OPay and Palmpay, should list only their savings product names, never the bare brand. A credit that reads like a loan is never treated as savings. {custom ? 'You are using your own edited list.' : 'This is the starting list.'}</p>
+      {list.map((a, i) => (
+        <div key={a.id || i} style={{ padding: '0.6rem 0', borderTop: '1px solid var(--border-color, #e2e8f0)', opacity: a.active === false ? 0.55 : 1 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input aria-label="App name" style={{ ...input, flex: '1 1 160px' }} value={a.name} maxLength={40} onChange={(e) => set(i, { name: e.target.value })} />
+            <select aria-label={`${a.name} group`} style={input} value={a.group} onChange={(e) => set(i, { group: e.target.value })}><option value="savings">Savings</option><option value="investment">Investment</option></select>
+            <label style={muted}><input type="checkbox" checked={!!a.dollar} onChange={(e) => set(i, { dollar: e.target.checked })} /> Dollar platform</label>
+            <label style={muted}><input type="checkbox" checked={!!a.offersLoans} onChange={(e) => set(i, { offersLoans: e.target.checked })} /> Also lends</label>
+            <label style={muted}><input type="checkbox" checked={a.active !== false} onChange={(e) => set(i, { active: e.target.checked })} /> Active</label>
+            <button style={{ ...btn, background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border-color, #cbd5e0)' }} onClick={() => setList(list.filter((_, j) => j !== i))}>Remove</button>
+          </div>
+          <input aria-label={`${a.name} payment names`} placeholder="Payment names, comma separated" style={{ ...input, width: '100%', marginTop: 6 }} value={a.namesText} onChange={(e) => set(i, { namesText: e.target.value })} />
+          <input aria-label={`${a.name} sender IDs`} placeholder="SMS or email sender IDs, comma separated" style={{ ...input, width: '100%', marginTop: 6 }} value={a.sendersText} onChange={(e) => set(i, { sendersText: e.target.value })} />
+        </div>
+      ))}
+      <button style={{ ...btn, background: 'transparent', color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', marginRight: 8 }} onClick={() => setList([...list, { id: '', name: '', group: 'savings', dollar: false, offersLoans: false, active: true, namesText: '', sendersText: '' }])}>Add an app</button>
+      <button style={{ ...btn, marginRight: 8 }} onClick={save}>Save list</button>
+      {custom && <button style={{ ...btn, background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border-color, #cbd5e0)' }} onClick={reset}>Use the starting list</button>}
+    </div>
+  );
+}
+
 function Audit({ flash }) {
   const [data, setData] = useState(null);
   const load = useCallback((verify) => axios.get(`${API_URL}/api/admin/audit-log?limit=200${verify ? '&verify=1' : ''}`, auth()).then((r) => setData(r.data)).catch(() => flash('Could not load the log.', 'error')), [flash]);
@@ -98,13 +141,14 @@ export default function TeamControls() {
     <div>
       {msg && <div className={`message ${msg.type}`}>{msg.text}</div>}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        {[['announcements', 'Announcements'], ['flags', 'Feature flags'], ['tips', 'Loader tips'], ['audit', 'Audit log']].map(([k, l]) => (
+        {[['announcements', 'Announcements'], ['flags', 'Feature flags'], ['tips', 'Loader tips'], ['savings', 'Savings apps'], ['audit', 'Audit log']].map(([k, l]) => (
           <button key={k} onClick={() => setSub(k)} style={{ ...btn, background: sub === k ? 'var(--gradient-primary)' : 'transparent', color: sub === k ? 'white' : 'var(--text-primary)', border: sub === k ? 'none' : '1px solid var(--border-color, #cbd5e0)' }}>{l}</button>
         ))}
       </div>
       {sub === 'announcements' && <Suspense fallback={<p style={muted}>Loading...</p>}><AnnouncementComposer embedded /></Suspense>}
       {sub === 'flags' && <Flags flash={flash} />}
       {sub === 'tips' && <Tips flash={flash} />}
+      {sub === 'savings' && <SavingsApps flash={flash} />}
       {sub === 'audit' && <Audit flash={flash} />}
     </div>
   );

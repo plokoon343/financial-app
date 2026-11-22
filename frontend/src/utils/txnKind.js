@@ -8,6 +8,8 @@ const KIND_META = {
   loan_in:           { label: 'Loan received · not counted as income', symbol: '↩' },
   debt_repayment:    { label: 'Debt repayment · not discretionary', symbol: '↪' },
   reversal:          { label: 'Reversed · nets to zero, not counted', symbol: '↺' },
+  savings_out:       { label: 'Moved to savings or investments · not spending', symbol: '⤓' },
+  savings_back:      { label: 'Back from savings or investments · not income', symbol: '⤒' },
   failed:            { label: 'Failed · didn’t go through', symbol: '⊘' },
 };
 

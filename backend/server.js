@@ -99,6 +99,8 @@ const remoteRules = require('./lib/remoteRules');
 const appVersionLib = require('./lib/appVersion');
 const announcementsLib = require('./lib/announcements');
 const featureFlags = require('./lib/featureFlags');
+const savingsAppsLib = require('./lib/savingsApps');
+const { savingsFigures, savingsInsight } = require('./lib/savingsFigures');
 const auditLogLib = require('./lib/auditLog');
 const { checkCopy } = require('./lib/copyCheck');
 const emailHandoff = require('./lib/emailHandoff');
@@ -330,7 +332,7 @@ const aiLimiter = rateLimit({
 // MongoDB Connection
 // --------------------------
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/financial_app')
-.then(() => console.log('MongoDB connected'))
+.then(() => { console.log('MongoDB connected'); refreshSavingsApps(); })
 .catch((err) => console.error('MongoDB connection error:', err.message));
 
 // --------------------------
@@ -608,7 +610,7 @@ const transactionSchema = new mongoose.Schema({
   // non-discretionary kinds (cash_withdrawal / loan_in / debt_repayment / reversal
   // / failed) come from lib/txnKinds: all excluded from spending/income math the
   // same way (they are neither 'income' nor 'expense', so aggregations skip them).
-  type: { type: String, enum: ['income', 'expense', 'internal_transfer', 'cash_withdrawal', 'loan_in', 'loan_out', 'debt_repayment', 'reversal', 'failed'], required: true },
+  type: { type: String, enum: ['income', 'expense', 'internal_transfer', 'cash_withdrawal', 'loan_in', 'loan_out', 'debt_repayment', 'reversal', 'failed', 'savings_out', 'savings_back'], required: true },
   // Origin tracking so transactions can be grouped/deleted by bank statement.
   source: { type: String, enum: ['manual', 'import', 'email', 'share', 'sms', 'notification', 'receipt'], default: 'manual' },
   // How it was paid, when known (a scanned cash receipt is 'cash').
@@ -1415,6 +1417,34 @@ const loaderTipsSchema = new mongoose.Schema({
   tips: { type: [{ _id: false, id: String, text: String, active: { type: Boolean, default: true } }], default: [] },
 }, { timestamps: true });
 const LoaderTips = mongoose.model('LoaderTips', loaderTipsSchema);
+
+// Savings and investment apps (Round 13 Part H). The team's edited list; no row means the starting
+// list in data/savingsApps.json. Balances a user typed by hand are kept apart, labelled
+// "You entered", and are never added to or compared with "Put in".
+const savingsAppsSchema = new mongoose.Schema({
+  key:  { type: String, default: 'main', unique: true },
+  apps: { type: mongoose.Schema.Types.Mixed, default: [] },
+  updatedBy: { type: String, default: '' },
+}, { timestamps: true });
+const SavingsAppsConfig = mongoose.model('SavingsAppsConfig', savingsAppsSchema);
+const savingsEntrySchema = new mongoose.Schema({
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  appId:  { type: String, required: true },
+  amount: { type: Number, required: true, min: 0 },
+  enteredAt: { type: Date, default: Date.now },
+}, { timestamps: true });
+savingsEntrySchema.index({ userId: 1, appId: 1 }, { unique: true });
+const SavingsEntry = mongoose.model('SavingsEntry', savingsEntrySchema);
+// The classifier reads the list synchronously, so the saved list is loaded at start and re-read
+// every minute, and straight after an admin saves.
+async function refreshSavingsApps() {
+  try {
+    const row = await SavingsAppsConfig.findOne({ key: 'main' }).lean();
+    const r = row && Array.isArray(row.apps) && row.apps.length ? savingsAppsLib.sanitizeApps(row.apps) : null;
+    savingsAppsLib.setOverride(r && r.ok ? r.apps : null);
+  } catch (e) { /* keep whatever list is loaded */ }
+}
+setInterval(refreshSavingsApps, 60000).unref();
 
 // Append-only, hash chained (lib/auditLog). Nothing in the app edits or deletes a row, and the
 // model refuses update and delete in code. See the honest limit in lib/auditLog.js.
@@ -4270,6 +4300,76 @@ app.put('/api/admin/loader-tips', auth, superAdminAuth, async (req, res) => {
   } catch (e) { console.error('[admin/loader-tips]', e.message); res.status(500).json({ message: 'Could not save.' }); }
 });
 
+// ── Savings and investment apps (Round 13 Part H) ──
+// Figures for the Plan card and the Insights line. Gated by the r13_savings_apps flag: with it
+// off the card and the line disappear, but rows already classified keep their kind, because
+// moving them back would put savings into spending again.
+const escapeForRegex = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[ -]?');
+async function loadSavingsFigures(user, now = new Date()) {
+  const userId = user._id;
+  const range = monthRange(now);
+  const pattern = savingsAppsLib.getApps().flatMap((a) => a.names).map(escapeForRegex).join('|');
+  const pick = 'amount type date description bank bankCode';
+  const [moves, interest, reversals, monthIncomeRows, entries] = await Promise.all([
+    Transaction.find({ userId, type: { $in: ['savings_out', 'savings_back'] } }).select(pick).lean(),
+    pattern ? Transaction.find({ userId, type: 'income', date: { $gte: range.from, $lt: range.to }, description: { $regex: pattern, $options: 'i' } }).select(pick).lean() : [],
+    pattern ? Transaction.find({ userId, type: 'reversal', description: { $regex: pattern, $options: 'i' } }).select(pick).lean() : [],
+    Transaction.find({ userId, type: 'income', date: { $gte: range.from, $lt: range.to } }).select('amount').lean(),
+    SavingsEntry.find({ userId }).lean(),
+  ]);
+  const monthIncome = monthIncomeRows.reduce((t, r) => t + Math.abs(r.amount), 0);
+  const entered = Object.fromEntries(entries.map((e) => [e.appId, { amount: e.amount, at: e.enteredAt }]));
+  return savingsFigures({ rows: [...moves, ...interest, ...reversals], range, monthIncome, entered });
+}
+
+app.get('/api/savings/summary', auth, async (req, res) => {
+  try {
+    if (!(await flagOn('r13_savings_apps', req.user._id))) return res.json({ enabled: false });
+    const fig = await loadSavingsFigures(req.user);
+    res.json({ enabled: true, ...fig, insight: savingsInsight(fig) });
+  } catch (e) { console.error('[savings/summary]', e.message); res.status(500).json({ message: 'Server error' }); }
+});
+// The balance a person types by hand. Shown as "You entered" with its date, nothing more.
+app.put('/api/savings/entered/:appId', auth, async (req, res) => {
+  try {
+    const appId = String(req.params.appId || '').toLowerCase();
+    if (!savingsAppsLib.getApps().some((a) => a.id === appId)) return res.status(404).json({ message: 'Unknown app.' });
+    const amount = Number(req.body && req.body.amount);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 1e12) return res.status(400).json({ message: 'Enter an amount of zero or more.' });
+    await SavingsEntry.updateOne({ userId: req.user._id, appId }, { $set: { amount, enteredAt: new Date() } }, { upsert: true });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+app.delete('/api/savings/entered/:appId', auth, async (req, res) => {
+  try { await SavingsEntry.deleteOne({ userId: req.user._id, appId: String(req.params.appId || '').toLowerCase() }); res.json({ ok: true }); }
+  catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+app.get('/api/admin/savings-apps', auth, superAdminAuth, async (req, res) => {
+  try {
+    const row = await SavingsAppsConfig.findOne({ key: 'main' }).lean();
+    const custom = !!(row && Array.isArray(row.apps) && row.apps.length);
+    res.json({ apps: custom ? row.apps : savingsAppsLib.shippedApps(), custom });
+  } catch (e) { res.status(500).json({ message: 'Server error' }); }
+});
+app.put('/api/admin/savings-apps', auth, superAdminAuth, async (req, res) => {
+  try {
+    const before = await SavingsAppsConfig.findOne({ key: 'main' }).lean();
+    // apps: null puts the starting list back.
+    if (req.body && req.body.apps === null) {
+      await SavingsAppsConfig.updateOne({ key: 'main' }, { $set: { apps: [], updatedBy: req.user.email || '' } }, { upsert: true });
+      await refreshSavingsApps();
+      await auditWrite(req, 'savings-apps.reset', 'main', 'Put the starting savings and investment apps list back', { before: before ? (before.apps || []).length : 'built-in', after: 'built-in' });
+      return res.json({ ok: true, custom: false });
+    }
+    const r = savingsAppsLib.sanitizeApps(req.body && req.body.apps);
+    if (!r.ok) return res.status(400).json({ message: r.message });
+    await SavingsAppsConfig.updateOne({ key: 'main' }, { $set: { apps: r.apps, updatedBy: req.user.email || '' } }, { upsert: true });
+    await refreshSavingsApps();
+    await auditWrite(req, 'savings-apps.set', 'main', `Saved ${r.apps.length} savings and investment apps`, { before: before ? (before.apps || []).length : 'built-in', after: r.apps.length });
+    res.json({ ok: true, custom: true, count: r.apps.length });
+  } catch (e) { console.error('[admin/savings-apps]', e.message); res.status(500).json({ message: 'Could not save.' }); }
+});
+
 app.get('/api/admin/audit-log', auth, superAdminAuth, async (req, res) => {
   try {
     const limit = Math.min(Number(req.query.limit) || 100, 500);
@@ -5256,6 +5356,13 @@ app.get('/api/insights/feed', auth, async (req, res) => {
     const insights = insightFeed.buildFeed(await insightRows(req.user._id), new Date(), {
       otherReadCardLastShownMonth: req.user.otherReadCardLastShownMonth || null,
     }).filter((i) => !insightCalendar.isHidden(req.user.insightFeedback, i.kind));
+    // Round 13 Part H: one line, a percentage only. Rules work it out from the user's own rows.
+    try {
+      if (await flagOn('r13_savings_apps', req.user._id) && !insightCalendar.isHidden(req.user.insightFeedback, 'savings')) {
+        const line = savingsInsight(await loadSavingsFigures(req.user));
+        if (line) insights.push({ id: 'savings-share', kind: 'savings', route: '/plan', text: `${line}.` });
+      }
+    } catch (e) { /* the feed still works without it */ }
     // 5.1 rule 6: mark it shown only once it is actually about to reach the user,
     // same "decide, then persist" split the pure builder's own comment describes.
     const shownThisMonth = insights.find((i) => i.kind === 'other');
@@ -11368,6 +11475,7 @@ async function computeSafeToSpend(user, query = {}, now = new Date()) {
   const summary = homeSummary({
     now: today, monthlyIncome: effectiveMonthlyIncome,
     monthIncome: sum('income'), monthExpense: sum('expense'),
+    monthSaved: sum('savings_out') - sum('savings_back'),
     bills, subs, monthTxnCount: 0, lastSyncAt: last,
   });
   return { summary, monthTxns, sum, incomeIrregular, planning, effectiveMonthlyIncome };

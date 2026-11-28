@@ -86,5 +86,26 @@ check('Other card suppressed once already shown this month', !buildFeed(otherMon
 check('Other card fires again in a new month', buildFeed(otherMonth, NOW, { otherReadCardLastShownMonth: '2026-09' }).some((i) => i.kind === 'other'));
 check('Other card does not fire under 15%', !buildFeed(month, NOW).some((i) => i.kind === 'other'));
 
+// Round 15, the calculation pass: a week-on-week change must be worth naira, and Savings is not
+// spending. Both weeks need enough rows (MIN_WEEK_TXNS) for a comparison to happen at all.
+const WK = new Date('2026-10-25T17:00:00Z');
+const noise = [
+  // last week (12 to 18 Oct) against this week (19 to 25 Oct)
+  e('2026-10-13', 20000, 'Food'), e('2026-10-14', 138, 'Bank Charges'), e('2026-10-15', 5000, 'Transport'),
+  e('2026-10-20', 40000, 'Food'), e('2026-10-21', 732, 'Bank Charges'), e('2026-10-22', 5000, 'Transport'),
+  // enough rows in the month for the feed to speak at all
+  e('2026-10-02', 3000, 'Food'), e('2026-10-05', 3000, 'Food'), e('2026-10-09', 3000, 'Food'), e('2026-10-10', 3000, 'Food'),
+];
+const noiseFeed = buildFeed(noise, WK).find((i) => i.kind === 'week');
+check('a 429% rise on 594 naira never wins the week line', !noiseFeed || !/Bank Charges/.test(noiseFeed.text));
+check('the biggest naira swing is what the week line reports', !!noiseFeed && /Food is up 100% on last week\./.test(noiseFeed.text));
+
+const savingsMonth = [
+  e('2026-10-02', 3000, 'Food'), e('2026-10-05', 3000, 'Food'), e('2026-10-09', 3000, 'Food'), e('2026-10-12', 3000, 'Food'),
+  e('2026-10-14', 2000, 'Transport'), e('2026-10-15', 2000, 'Transport'), e('2026-10-16', 2000, 'Transport'), e('2026-10-17', 2000, 'Transport'),
+  e('2026-10-18', 50000, 'Savings', 'Moved to PiggyVest'),
+];
+check('Savings is never called spending', !buildFeed(savingsMonth, WK).some((i) => /Savings/.test(i.text)));
+
 console.log(`insightFeed: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

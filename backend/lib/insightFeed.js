@@ -17,7 +17,15 @@ const weekday = (t) => new Date(new Date(t).getTime() + LAGOS).getUTCDay(); // 0
 
 const MIN_MONTH_TXNS = 8;      // fewer expenses than this and the month is too thin to talk about
 const MIN_WEEK_TXNS = 3;       // per week, for a week-on-week comparison
-const SKIP_CATEGORIES = new Set(['Transfer', 'Sent to people', 'Other']);
+// Savings sits here with Transfer: money a person moved to their own savings is not spending,
+// and lib/insightCompare has always left it out. Home used to count it and the Insights tab did
+// not, so the two screens described the same week differently.
+const SKIP_CATEGORIES = new Set(['Transfer', 'Sent to people', 'Other', 'Savings']);
+// A week-on-week category change has to be worth naira, not just a big percentage on a tiny
+// base: bank charges going from 138 to 732 is 429% and tells nobody anything, while it used to
+// beat a real category that moved twenty thousand. The winner is now the biggest naira swing
+// among the categories that also moved at least this much and at least 10%.
+const MIN_CHANGE_NAIRA = 1000;
 
 const spend = (txns) => txns.filter((t) => t.type === 'expense' && !SKIP_CATEGORIES.has(t.category));
 // Same as spend(), but keeps Other: 5.1 rule 6's card is about Other's own share of
@@ -66,7 +74,8 @@ function weekComparison(txns, now, { excludeTopFromChange = false } = {}) {
     const before = b.get(cat) || 0;
     if (before <= 0 || now$ <= 0) continue;
     const delta = Math.round(((now$ - before) / before) * 100);
-    if (Math.abs(delta) >= 10 && (!change || Math.abs(delta) > Math.abs(change.delta))) change = { cat, delta };
+    const moved = Math.abs(now$ - before);
+    if (Math.abs(delta) >= 10 && moved >= MIN_CHANGE_NAIRA && (!change || moved > change.moved)) change = { cat, delta, moved };
   }
   return { top: top ? { cat: top[0], share: pct(top[1], total) } : null, change };
 }

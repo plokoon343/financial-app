@@ -1,3 +1,10 @@
+// Every month, week and day boundary in this codebase is built with the plain Date
+// constructor, which reads the process clock. The maths is written for Lagos (see
+// lib/periodView.monthRange), so the clock is pinned here, before any module loads a
+// Date. Without this, a Render container defaults to UTC and a transaction at half
+// past midnight Lagos time on the 1st falls into the previous month.
+process.env.TZ = process.env.TZ || 'Africa/Lagos';
+
 const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
@@ -11717,6 +11724,12 @@ async function computeSafeToSpend(user, query = {}, now = new Date()) {
       .select('amount date').lean(),
   ]);
   const sum = (t) => monthTxns.filter((x) => x.type === t).reduce((s, x) => s + Math.abs(x.amount), 0);
+  // An expense row the person filed under Savings is money moved, not money spent. It still
+  // leaves the account, so it still comes off what is safe to spend, but it belongs on the
+  // savings line of the explainer, not the spending line. Insights draw the same line.
+  const savingsFiled = monthTxns
+    .filter((x) => x.type === 'expense' && x.category === 'Savings')
+    .reduce((s, x) => s + Math.abs(x.amount), 0);
   // Group the 3-month window into calendar-month totals for lib/irregularIncome.
   const monthTotals = new Map();
   for (const t of incomeHistory) {
@@ -11740,8 +11753,8 @@ async function computeSafeToSpend(user, query = {}, now = new Date()) {
   const last = null;
   const summary = homeSummary({
     now: today, monthlyIncome: effectiveMonthlyIncome,
-    monthIncome: sum('income'), monthExpense: sum('expense'),
-    monthSaved: sum('savings_out') - sum('savings_back'),
+    monthIncome: sum('income'), monthExpense: sum('expense') - savingsFiled,
+    monthSaved: sum('savings_out') - sum('savings_back') + savingsFiled,
     bills, subs, monthTxnCount: 0, lastSyncAt: last,
   });
   return { summary, monthTxns, sum, incomeIrregular, planning, effectiveMonthlyIncome };

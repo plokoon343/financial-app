@@ -252,7 +252,7 @@ Clean starts, nothing half-built.
   AC10 are new work.
 - **Part I, small extras.** SH2, SH4, IN8, PL7 are new. PL11 needs a decision first: grep says loans
   exist only as a *label* that keeps money out of income and spending, with no balance, no interest
-  and no schedule. Per the brief, **skip the Loans card and say so** — which this note now does.
+  and no schedule. Per the brief, **skip the Loans card and say so**, which this note now does.
 
 ## Nothing pushed
 

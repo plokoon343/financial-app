@@ -77,6 +77,7 @@ const welcomeEmails = require('./lib/welcomeEmails');
 const { bankMethods } = require('./lib/bankMethods');
 const { deriveCategoryKey, subscriptionKey, merchantGroupKey } = require('./lib/merchantKey');
 const { stampIdentity } = require('./lib/rowIdentity');
+const { stampBalances } = require('./lib/rowBalance');
 const subscriptionSignals = require('./lib/subscriptionSignals');
 const regularPaymentsLib = require('./lib/regularPayments');
 const { electricityRhythm, dueSoon: electricityDueSoon } = require('./lib/electricityRhythm');
@@ -4559,6 +4560,10 @@ app.get('/api/transactions', auth, async (req, res) => {
     // Round 13 Part D: merchantKey / merchantName / personName, so context lines and Money
     // search group on the server's own merchant key and person test (lib/rowIdentity.js).
     stampIdentity(transactions, req.user.name);
+    // Round 16 Part C item 4 (TX11): balanceAfter, in naira, taken from the balance a bank put in
+    // its own alert and kept in mergedFrom. Additive like the two above, and absent on a row no
+    // source gave a balance for, so the apps can tell "none" from "zero" and never estimate one.
+    stampBalances(transactions);
     res.json(transactions);
   } catch (e) { res.status(500).json({ message: 'Server error' }); }
 });

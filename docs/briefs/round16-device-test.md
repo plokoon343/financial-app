@@ -2,14 +2,28 @@
 
 29 Nov 2026. Build `ae4a489a`, runtime `f1186b7a`, preview channel.
 
-**You may have to uninstall the old app first.** On the owner's phone, 29 Nov, this APK would not
-install over what was there and Android reported a bare "App not installed"; uninstalling fixed it.
-It is NOT a key change between recent builds: EAS holds one keystore, last touched around June
-2026, so `2cf213f5` and `ae4a489a` share a signature. Whatever was installed must have predated
-that keystore. Treat it as a one-time migration, not something every build will need. Uninstalling
-loses local-only state (app PIN, theme, cached rows, week-one
-progress, insight history); the ledger is server-side and survives. The upside is that a fresh
-install is the only way to reach section 6, the rebuilt onboarding.
+**If it will not install, suspect the download, not the build.** Settled on the owner's phone on
+29 Nov with `adb`: the copy on the phone was exactly the right length (115,277,209 bytes) yet
+hashed `435d6768...` against the real artifact's `e84d2386...`, and the installer said
+`INSTALL_PARSE_FAILED_NO_CERTIFICATES ... SHA-256 digest of contents did not verify`. The
+connection silently corrupts large downloads; two PC downloads also died mid-transfer that evening.
+A matching file size proves nothing, only a hash does.
+
+Install over USB instead, which avoids the phone's download entirely:
+
+```
+adb install -r <apk>
+```
+
+Platform-tools are an 8 MB download from Google and are not committed to the repo.
+
+Two earlier theories were wrong and are recorded so they are not retried: it was not a signing-key
+change between builds (EAS holds one keystore, last touched around June 2026, so `2cf213f5` and
+`ae4a489a` share a signature), and not Google's developer verification, though the device does
+carry `com.google.android.verifier`.
+
+If you do end up uninstalling, you lose local-only state (app PIN, theme, cached rows, week-one
+progress, insight history); the ledger is server-side and survives.
 
 Ordered by how likely each one is to be wrong, not by part number. If you only have ten minutes, do
 section 1 and stop: it is the judgement call I cannot make without a thumb.

@@ -2,9 +2,12 @@
 
 29 Nov 2026. Build `ae4a489a`, runtime `f1186b7a`, preview channel.
 
-**Uninstall the old app first.** This APK is signed with a different key from `2cf213f5`, so
-Android refuses to install it over the top and reports a bare "App not installed". Confirmed on the
-owner's device, 29 Nov. Uninstalling loses local-only state (app PIN, theme, cached rows, week-one
+**You may have to uninstall the old app first.** On the owner's phone, 29 Nov, this APK would not
+install over what was there and Android reported a bare "App not installed"; uninstalling fixed it.
+It is NOT a key change between recent builds: EAS holds one keystore, last touched around June
+2026, so `2cf213f5` and `ae4a489a` share a signature. Whatever was installed must have predated
+that keystore. Treat it as a one-time migration, not something every build will need. Uninstalling
+loses local-only state (app PIN, theme, cached rows, week-one
 progress, insight history); the ledger is server-side and survives. The upside is that a fresh
 install is the only way to reach section 6, the rebuilt onboarding.
 

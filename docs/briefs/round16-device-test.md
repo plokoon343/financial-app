@@ -1,7 +1,12 @@
 # Round 16 device test: what to check on build `ae4a489a`
 
-29 Nov 2026. Build `ae4a489a`, runtime `f1186b7a`, preview channel. Installs over `2cf213f5`
-keeping your data.
+29 Nov 2026. Build `ae4a489a`, runtime `f1186b7a`, preview channel.
+
+**Uninstall the old app first.** This APK is signed with a different key from `2cf213f5`, so
+Android refuses to install it over the top and reports a bare "App not installed". Confirmed on the
+owner's device, 29 Nov. Uninstalling loses local-only state (app PIN, theme, cached rows, week-one
+progress, insight history); the ledger is server-side and survives. The upside is that a fresh
+install is the only way to reach section 6, the rebuilt onboarding.
 
 Ordered by how likely each one is to be wrong, not by part number. If you only have ten minutes, do
 section 1 and stop: it is the judgement call I cannot make without a thumb.
@@ -139,7 +144,9 @@ sit over the Round 14 texture is computed, not seen.
 ## 6. Part G, which your account cannot reach normally
 
 `/setup` only runs for a brand new account, so the rebuilt "Where do you keep money?" picker will
-not appear for you. Two ways in:
+not appear on a signed-in account. If you uninstalled to install this build you may have been
+signed out, in which case signing back in does NOT re-run setup: setup is per-account, not per
+install. Two ways in:
 
 1. **A throwaway account** (the real test). Sign up fresh and go through setup. Check: real logos
    instead of grey two-letter marks, three groups (Banks / Wallets / Savings and investing), 8 per

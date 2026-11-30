@@ -23,15 +23,15 @@ the code rather than from memory.
 
 ## Screenshots
 
-60 real screens, captured off the owner's Samsung SM-A155F over USB on 30 November 2026, in the Teal
-theme, with the app's hide-amounts mode on so no naira figure appears anywhere. `scripts/capture-screens.mjs`
+60 real screens, captured off the owner's Samsung SM-A155F over USB on 30 November 2026, in all three themes, with the app's hide-amounts mode on so no naira figure appears anywhere. `scripts/capture-screens.mjs`
 in the mobile repo does the capture: it opens each route by deep link, waits, and pulls the PNG.
 
 - Web-sized copies live in `shots/teal-web` and are what the published page serves.
 - The full-resolution PNGs stay out of git (see `.gitignore`); they are on the owner's machine in
   `shots/teal`.
-- Dark and Light have not been captured yet. Switch the theme in the app and run the script again
-  into `shots/dark` and `shots/light`.
+- All three themes are captured: `shots/teal`, `shots/dark` and `shots/light`, with web-sized copies
+  in the matching `-web` folders. The published page has a switch so any screen can be compared
+  across the three.
 
 A seeded demo account is still worth having for the Play reviewer, and `backend/.env` points at a
 local MongoDB, so the earlier seeding went to the local database and not production.

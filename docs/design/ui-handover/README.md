@@ -21,11 +21,20 @@ the code rather than from memory.
 - What we want back, in order of value: spacing scale, type scale, section pattern, button hierarchy,
   then per-screen rules for Home, Money and You.
 
-## What is deliberately missing
+## Screenshots
 
-Screenshots. No test account is seeded on production, so nobody can log in and capture the app with
-real data. Seeding one unblocks screenshots for every future session and doubles as the Play reviewer
-account. Until then the structure here is the source of truth.
+60 real screens, captured off the owner's Samsung SM-A155F over USB on 30 November 2026, in the Teal
+theme, with the app's hide-amounts mode on so no naira figure appears anywhere. `scripts/capture-screens.mjs`
+in the mobile repo does the capture: it opens each route by deep link, waits, and pulls the PNG.
+
+- Web-sized copies live in `shots/teal-web` and are what the published page serves.
+- The full-resolution PNGs stay out of git (see `.gitignore`); they are on the owner's machine in
+  `shots/teal`.
+- Dark and Light have not been captured yet. Switch the theme in the app and run the script again
+  into `shots/dark` and `shots/light`.
+
+A seeded demo account is still worth having for the Play reviewer, and `backend/.env` points at a
+local MongoDB, so the earlier seeding went to the local database and not production.
 
 ## Regenerating it
 

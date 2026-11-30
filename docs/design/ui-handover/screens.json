@@ -1,0 +1,2827 @@
+[
+ {
+  "route": "account",
+  "file": "src/app/account.tsx",
+  "lines": 147,
+  "title": "Save changes",
+  "presentation": "stack",
+  "note": "Preset primary-goal options (was free text) - a picker beats typing.",
+  "headings": [
+   "Profile",
+   "Email",
+   "Birthday",
+   "Primary goal"
+  ],
+  "buttons": [
+   "Save changes"
+  ],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "CategoryPicker"
+  ],
+  "libs": [
+   "format",
+   "api",
+   "haptics",
+   "auth",
+   "birthdayView",
+   "theme"
+  ],
+  "api": [
+   "PUT /api/me"
+  ],
+  "copy": [
+   "Get reset & account emails.",
+   "Security &amp; app settings"
+  ]
+ },
+ {
+  "route": "accounts",
+  "file": "src/app/accounts.tsx",
+  "lines": 578,
+  "title": "",
+  "presentation": "modal",
+  "note": "Bank accounts: the ones we fingerprinted from alerts and statements, plus any the",
+  "headings": [
+   "Your accounts",
+   "Bank",
+   "Last 4 digits (optional)",
+   "Type",
+   "Name (optional)"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "BankLogo",
+   "AccountBadge",
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "Toast",
+   "ScreenTip"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "accountScope",
+   "undo",
+   "theme"
+  ],
+  "api": [
+   "GET /api/accounts",
+   "GET /api/senders/unknown",
+   "GET /api/banks",
+   "POST /api/senders/tag",
+   "POST /api/senders/dismiss",
+   "POST /api/accounts",
+   "POST /api/accounts/${a.id}/active",
+   "DELETE /api/accounts/${a.id}${withTxns ? ",
+   "POST /api/accounts/${a.id}/merge"
+  ],
+  "copy": [
+   "Unknown banks: help us learn",
+   "Import a statement or forward your bank alerts and the accounts they mention show up here. You can also add one yourself.",
+   "We only ever store the last few digits of an account, never the full number.",
+   "Last 4 digits (optional)",
+   "With the last 4 digits, alerts for this account land on it automatically."
+  ]
+ },
+ {
+  "route": "actions",
+  "file": "src/app/actions.tsx",
+  "lines": 745,
+  "title": "Close",
+  "presentation": "stack",
+  "note": "The Action Center, \"Quick look\" (round 6 Block 4; round 11 Part D, Action Center board).",
+  "headings": [],
+  "buttons": [
+   "Close",
+   "Back to Home"
+  ],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "AmountInput",
+   "ui",
+   "Skeleton",
+   "Amount",
+   "LogoTile",
+   "StatusChip",
+   "SwipeCard",
+   "motionPrimitives",
+   "Toast",
+   "Celebrate",
+   "CategoryPicker",
+   "ReportProblem"
+  ],
+  "libs": [
+   "api",
+   "theme",
+   "haptics",
+   "undo",
+   "actionQueue",
+   "actionCards",
+   "quickLook"
+  ],
+  "api": [
+   "GET /api/action-center/cards",
+   "POST /api/action-center/answer",
+   "POST /api/action-center/skip"
+  ],
+  "copy": [
+   "See the original alert",
+   "You can change any answer later from the transaction.",
+   "Your numbers are up to date."
+  ]
+ },
+ {
+  "route": "add",
+  "file": "src/app/(tabs)/add.tsx",
+  "lines": 8,
+  "title": "",
+  "presentation": "tab",
+  "note": "Phantom route that carries the center ＋ FAB slot in the tab bar. Its tab press is",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [],
+  "libs": [],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "add-transaction",
+  "file": "src/app/add-transaction.tsx",
+  "lines": 302,
+  "title": "",
+  "presentation": "modal",
+  "note": "",
+  "headings": [
+   "Date",
+   "Category"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "CategoryPicker",
+   "PersonChip",
+   "SourcePicker",
+   "Toast"
+  ],
+  "libs": [
+   "undo",
+   "txnStore",
+   "api",
+   "writeQueue",
+   "haptics",
+   "manualBankTip",
+   "categoryStore",
+   "format",
+   "theme"
+  ],
+  "api": [
+   "GET /api/transactions/manual-default",
+   "POST /api/transactions/${params.id}/unmark-transfer",
+   "POST /api/transactions/${params.id}/mark-transfer",
+   "DELETE /api/transactions/${id}"
+  ],
+  "copy": [
+   "Counted as a move between your own accounts: excluded from spending & income."
+  ]
+ },
+ {
+  "route": "alerts-to-check",
+  "file": "src/app/alerts-to-check.tsx",
+  "lines": 160,
+  "title": "Nothing to check",
+  "presentation": "stack",
+  "note": "Alerts we could not read (round 6, Block 4).",
+  "headings": [
+   "Alerts to check"
+  ],
+  "buttons": [
+   "Save it",
+   "Not a transaction"
+  ],
+  "empties": [
+   "Nothing to check / Every alert we received was read and filed."
+  ],
+  "components": [
+   "Scroll",
+   "text",
+   "AmountInput",
+   "ui",
+   "EmptyState",
+   "Logo"
+  ],
+  "libs": [
+   "api",
+   "theme",
+   "undo"
+  ],
+  "api": [
+   "GET /api/pending-alerts",
+   "POST /api/pending-alerts/${it.id}/confirm",
+   "POST /api/pending-alerts/${it.id}/not-transaction"
+  ],
+  "copy": []
+ },
+ {
+  "route": "announcement",
+  "file": "src/app/announcement.tsx",
+  "lines": 68,
+  "title": "",
+  "presentation": "stack",
+  "note": "The critical announcement: outage, security or must update. Shown once; the server",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text"
+  ],
+  "libs": [
+   "theme",
+   "announcements",
+   "announcementLink",
+   "momentSession"
+  ],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "app-icon",
+  "file": "src/app/app-icon.tsx",
+  "lines": 186,
+  "title": "App icon",
+  "presentation": "stack",
+  "note": "Native module is only present in a real dev/production build (not Expo Go and",
+  "headings": [
+   "App icon"
+  ],
+  "buttons": [
+   "Try again",
+   "Sort a Quick look card"
+  ],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "motion"
+  ],
+  "libs": [
+   "theme",
+   "haptics",
+   "xp"
+  ],
+  "api": [],
+  "copy": [
+   "Checking your level.",
+   "We could not check your level just now. Check your connection and try again.",
+   "Custom icons become available after you update to the latest version of the app from the store.",
+   "On some Android launchers the new icon appears after a moment or a home-screen refresh."
+  ]
+ },
+ {
+  "route": "assistant",
+  "file": "src/app/assistant.tsx",
+  "lines": 473,
+  "title": "Ask Automonie",
+  "presentation": "stack",
+  "note": "Ask Automonie, the same chat as the web app: questions and reports, create actions,",
+  "headings": [
+   "Ask Automonie"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ComingSoon",
+   "ProPaywall",
+   "AskHowSheet",
+   "AskFreeView"
+  ],
+  "libs": [
+   "askExamples",
+   "pro",
+   "auth",
+   "txnStore",
+   "haptics",
+   "api",
+   "serverFeatures",
+   "theme",
+   "types"
+  ],
+  "api": [
+   "GET /api/ai/status",
+   "GET /api/ai/history",
+   "POST /api/ai/chat",
+   "DELETE /api/ai/history",
+   "POST /api/upload-statement",
+   "POST /api/import-transactions",
+   "DELETE /api/transactions/${p.id}",
+   "PUT /api/transactions/${p.id}"
+  ],
+  "copy": [
+   "I answer from your own Automonie data, and only yours.",
+   "This was proposed in an earlier chat and wasn’t confirmed. Ask again to make the change.",
+   "For your safety, never type passwords, PINs or card numbers here.",
+   "General guidance only, not regulated investment, tax, or legal advice.",
+   "PDF, CSV or Excel. Read, then the file is deleted.",
+   "Read on your phone. The photo is never uploaded.",
+   "That password didn’t open it. Try again.",
+   "Used once to open the file. We don’t save it."
+  ]
+ },
+ {
+  "route": "auto-capture",
+  "file": "src/app/auto-capture.tsx",
+  "lines": 7,
+  "title": "",
+  "presentation": "stack",
+  "note": "Auto-capture was merged into Automatic tracking. Kept so old links still land.",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [],
+  "libs": [],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "automatic-tracking",
+  "file": "src/app/automatic-tracking.tsx",
+  "lines": 449,
+  "title": "Email alerts",
+  "presentation": "stack",
+  "note": "Automatic tracking: every way Automonie can pick up transactions without typing,",
+  "headings": [
+   "Automatic tracking"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "BankLogo",
+   "StatusChip",
+   "Scroll",
+   "text",
+   "ui",
+   "Toast",
+   "ds",
+   "HowTrackingSheet"
+  ],
+  "libs": [
+   "smsHistory",
+   "api",
+   "format",
+   "variant",
+   "smsCapture",
+   "serverFeatures",
+   "txnStore",
+   "tracking",
+   "theme",
+   "autoCapture"
+  ],
+  "api": [
+   "DELETE /api/tracking/source/notification"
+  ],
+  "copy": [
+   "We never ask for your bank login, PIN or BVN. Turn any source off here at any time."
+  ]
+ },
+ {
+  "route": "avatar",
+  "file": "src/app/avatar.tsx",
+  "lines": 245,
+  "title": "Start from a look",
+  "presentation": "stack",
+  "note": "Round 11 Part G (P2), rebuilt in Round 13 Part B from the \"Avatar builder v2\" board: the preview is",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "Scroll",
+   "AvatarArt",
+   "ds"
+  ],
+  "libs": [
+   "auth",
+   "theme",
+   "haptics",
+   "avatar",
+   "avatarMood",
+   "avatarDayStore",
+   "avatarStore"
+  ],
+  "api": [],
+  "copy": [
+   "Your avatar reacts to your week. Preview each mood."
+  ]
+ },
+ {
+  "route": "bank-callback",
+  "file": "src/app/bank-callback.tsx",
+  "lines": 71,
+  "title": "",
+  "presentation": "stack",
+  "note": "",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "auth",
+   "theme"
+  ],
+  "api": [
+   "POST /api/bank/connect",
+   "POST /api/bank/sync"
+  ],
+  "copy": []
+ },
+ {
+  "route": "bills",
+  "file": "src/app/bills.tsx",
+  "lines": 235,
+  "title": "Bills",
+  "presentation": "stack",
+  "note": "Recurring bills the user wants reminders for. Nothing is paid from here: on the",
+  "headings": [
+   "Bills"
+  ],
+  "buttons": [
+   "Add bill"
+  ],
+  "empties": [
+   "No bills yet / Add rent, data, electricity or anything you pay regularly to get a reminder before it's due."
+  ],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "EmptyState",
+   "Logo",
+   "motion",
+   "Amount"
+  ],
+  "libs": [
+   "undo",
+   "serverFeatures",
+   "api",
+   "theme",
+   "types",
+   "txnStore",
+   "contextLines"
+  ],
+  "api": [
+   "GET /api/bills",
+   "POST /api/bills/process",
+   "POST /api/bills",
+   "PUT /api/bills/${b._id}",
+   "DELETE /api/bills/${b._id}"
+  ],
+  "copy": [
+   "Buy airtime or pay a bill",
+   "Airtime, data, TV and electricity, paid by card"
+  ]
+ },
+ {
+  "route": "birthday",
+  "file": "src/app/birthday.tsx",
+  "lines": 94,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 11 Part I: where a birthday is set. One screen, opened from the Home card, the setup",
+  "headings": [
+   "Your birthday"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "AnkaraBand",
+   "BirthdayField",
+   "ds"
+  ],
+  "libs": [
+   "api",
+   "auth",
+   "theme",
+   "haptics",
+   "birthdayView"
+  ],
+  "api": [
+   "PUT /api/me"
+  ],
+  "copy": [
+   "Day and month only. We never ask for the year."
+  ]
+ },
+ {
+  "route": "birthday-moment",
+  "file": "src/app/birthday-moment.tsx",
+  "lines": 100,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 11 Part I (B1): the full-screen birthday moment. Home opens it on the first open on the",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "AnkaraBand",
+   "PartyHatAvatar",
+   "BirthdayConfetti",
+   "ShareSheet",
+   "motion"
+  ],
+  "libs": [
+   "shareCardCopy",
+   "auth",
+   "theme",
+   "haptics",
+   "format",
+   "insights",
+   "birthdayView",
+   "birthday",
+   "momentSession"
+  ],
+  "api": [],
+  "copy": [
+   "Another year, more wins. Your Home has a party look for today.",
+   "Get your birthday card"
+  ]
+ },
+ {
+  "route": "budget",
+  "file": "src/app/budget.tsx",
+  "lines": 4,
+  "title": "",
+  "presentation": "stack",
+  "note": "Budgets live inside Plan: Plan's Budgets section opens this stacked screen. Not a tab.",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [],
+  "libs": [],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "cash",
+  "file": "src/app/cash.tsx",
+  "lines": 227,
+  "title": "Nothing to account for",
+  "presentation": "stack",
+  "note": "Cash tracking (spec C4). Lists cash withdrawals that haven't been accounted for and",
+  "headings": [
+   "Cash spending"
+  ],
+  "buttons": [],
+  "empties": [
+   "Nothing to account for / When you withdraw cash, it’ll show up here to break down."
+  ],
+  "components": [
+   "Scroll",
+   "text",
+   "AmountInput",
+   "ui",
+   "EmptyState",
+   "Toast",
+   "ChipRow",
+   "Amount"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "txnDisplay",
+   "format",
+   "theme"
+  ],
+  "api": [
+   "GET /api/cash/pending",
+   "POST /api/transactions/${active._id}/allocate-cash",
+   "POST /api/transactions/${c._id}/skip-cash"
+  ],
+  "copy": [
+   "It wasn’t spending / don’t track this"
+  ]
+ },
+ {
+  "route": "cashflow",
+  "file": "src/app/cashflow.tsx",
+  "lines": 224,
+  "title": "Cashflow forecast",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Cashflow"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "GradientBg",
+   "charts",
+   "Logo",
+   "Amount"
+  ],
+  "libs": [
+   "api",
+   "format",
+   "theme"
+  ],
+  "api": [
+   "GET /api/cashflow/forecast"
+  ],
+  "copy": [
+   "Balance dips below zero around"
+  ]
+ },
+ {
+  "route": "categories-rules",
+  "file": "src/app/categories-rules.tsx",
+  "lines": 216,
+  "title": "Categories and rules",
+  "presentation": "stack",
+  "note": "You > Categories and rules: the two things round 6 part B's \"+ Other\" and",
+  "headings": [
+   "Categories and rules",
+   "Your categories"
+  ],
+  "buttons": [
+   "Cancel",
+   "Save"
+  ],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "Toast"
+  ],
+  "libs": [
+   "undo",
+   "haptics",
+   "api",
+   "categoryStore",
+   "theme"
+  ],
+  "api": [],
+  "copy": [
+   "Categories and rules",
+   "Categories you named with + Other. Built-in ones (Food, Salary…) are not listed here.",
+   "Name a category with + Other on any transaction to see it here.",
+   "Always-put-this-in rules you set from a transaction detail screen.",
+   "Correct a category and choose to always do that for the same merchant to see a rule here."
+  ]
+ },
+ {
+  "route": "connect-bank",
+  "file": "src/app/connect-bank.tsx",
+  "lines": 219,
+  "title": "Connect your bank",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Connect Bank"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "Logo"
+  ],
+  "libs": [
+   "api",
+   "theme"
+  ],
+  "api": [
+   "GET /api/bank/mono-config",
+   "POST /api/bank/connect",
+   "POST /api/bank/sync",
+   "DELETE /api/bank/unlink"
+  ],
+  "copy": [
+   "Automatic transaction import",
+   "Secure bank connections are being set up. In the meantime, import statements from the Transactions screen.",
+   "Securely connect through Mono. We only see your transactions, to keep your books current.",
+   "Read-only. Automonie can&apos;t move money out of your bank."
+  ]
+ },
+ {
+  "route": "email-forwarding",
+  "file": "src/app/email-forwarding.tsx",
+  "lines": 491,
+  "title": "",
+  "presentation": "modal",
+  "note": "Email forwarding setup (spec B1, extended round 9 part A). Shows the user's unique",
+  "headings": [
+   "Email forwarding"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "theme"
+  ],
+  "api": [
+   "POST /api/email-handoff",
+   "POST /api/email-handoff/send",
+   "GET /api/email-handoff/ticks",
+   "GET /api/inbound-email/address",
+   "GET /api/me/email-filter",
+   "GET /api/inbound-email/status",
+   "POST /api/inbound-email/gmail-verification/clear",
+   "POST /api/inbound-email/outlook-notice/clear",
+   "GET /api/me/email-filter/gmail.xml"
+  ],
+  "copy": [
+   "Finish on your computer",
+   "Gmail only lets you add a forwarding address on a computer. Open this there and it takes about two minutes.",
+   "The link works once and lasts 24 hours.",
+   "YOUR PRIVATE ADDRESS",
+   "Gmail sent a confirmation",
+   "Finish turning on forwarding: confirm the request Gmail just sent.",
+   "I&apos;ve done this: dismiss",
+   "Outlook sent a forwarding notice",
+   "No email in 7 days. Check your filter is still forwarding.",
+   "Waiting for your first email. Forward one bank alert now to test it."
+  ]
+ },
+ {
+  "route": "first-insight",
+  "file": "src/app/first-insight.tsx",
+  "lines": 197,
+  "title": "",
+  "presentation": "stack",
+  "note": "Build the headline from the imported data: the month with the most spending",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "LongWait",
+   "text",
+   "Celebrate",
+   "motion",
+   "Amount"
+  ],
+  "libs": [
+   "txnStore",
+   "firstInsight",
+   "voice",
+   "txnDisplay",
+   "format",
+   "theme",
+   "types"
+  ],
+  "api": [],
+  "copy": [
+   "We’ll start showing you where your money goes as more comes in."
+  ]
+ },
+ {
+  "route": "forgot-password",
+  "file": "src/app/forgot-password.tsx",
+  "lines": 86,
+  "title": "Back to sign in",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Reset your password"
+  ],
+  "buttons": [
+   "Back to sign in",
+   "Send reset link",
+   "← Back to sign in"
+  ],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "text",
+   "ui",
+   "AuthBackground"
+  ],
+  "libs": [
+   "api",
+   "theme"
+  ],
+  "api": [
+   "POST /api/forgot-password"
+  ],
+  "copy": [
+   "Reset your password"
+  ]
+ },
+ {
+  "route": "gmail-notifications",
+  "file": "src/app/gmail-notifications.tsx",
+  "lines": 85,
+  "title": "What the phone reads",
+  "presentation": "stack",
+  "note": "Round 10 F3 pre-permission screen for \"Bank emails (from Gmail notifications)\".",
+  "headings": [
+   "Bank emails from Gmail"
+  ],
+  "buttons": [
+   "Turn on"
+  ],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "theme",
+   "autoCapture"
+  ],
+  "api": [],
+  "copy": [
+   "Bank emails from Gmail"
+  ]
+ },
+ {
+  "route": "goals",
+  "file": "src/app/goals.tsx",
+  "lines": 249,
+  "title": "Goals",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Goals",
+   "Deadline"
+  ],
+  "buttons": [
+   "Create Goal",
+   "Clear it",
+   "Log a contribution",
+   "Cancel",
+   "Add"
+  ],
+  "empties": [
+   "No goals yet / Create a savings goal and watch your progress toward it grow."
+  ],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "EmptyState",
+   "Logo",
+   "Toast",
+   "Celebrate",
+   "motion",
+   "Ring",
+   "Amount"
+  ],
+  "libs": [
+   "undo",
+   "api",
+   "format",
+   "theme",
+   "types"
+  ],
+  "api": [
+   "GET /api/goals",
+   "POST /api/goals",
+   "POST /api/goals/${g._id}/contribute",
+   "DELETE /api/goals/${g._id}"
+  ],
+  "copy": [
+   "Log what you’ve set aside - Automonie tracks your progress, it doesn’t move your money."
+  ]
+ },
+ {
+  "route": "grow",
+  "file": "src/app/(tabs)/grow.tsx",
+  "lines": 368,
+  "title": "Budgets",
+  "presentation": "tab",
+  "note": "Plan (Screen Spec v1): where is this month heading, and what is coming that I need to",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "YouAvatar",
+   "Skeleton",
+   "ds",
+   "NewBudgetSheet",
+   "Hint",
+   "PlanForecastChart",
+   "PlanTimeline",
+   "BudgetJars",
+   "GoalCoinStack",
+   "SubsShelf",
+   "SavingsCard",
+   "FreshnessBar",
+   "Amount"
+  ],
+  "libs": [
+   "tabBadgeStore",
+   "hints",
+   "haptics",
+   "api",
+   "txnStore",
+   "cache",
+   "homeCacheCore",
+   "serverFeatures",
+   "theme",
+   "auth",
+   "pro",
+   "format",
+   "homeView",
+   "planLook"
+  ],
+  "api": [
+   "GET /api/budgets",
+   "GET /api/goals",
+   "GET /api/bills",
+   "GET /api/subscriptions",
+   "GET /api/cashflow/forecast",
+   "GET /api/regular-payments",
+   "GET /api/electricity/rhythm",
+   "GET /api/owed-to-me"
+  ],
+  "copy": [
+   "Saving for something? Track it here.",
+   "Your forecast appears after a week of tracking.",
+   "Nothing due in the next 30 days.",
+   "Ask about your money",
+   "Questions, reports, or set up a budget, goal or bill by asking",
+   "A PDF of your income for visa, rent or loan applications"
+  ]
+ },
+ {
+  "route": "help",
+  "file": "src/app/help.tsx",
+  "lines": 228,
+  "title": "",
+  "presentation": "stack",
+  "note": "Help Centre (round9 B2): articles grouped by category, with search and \"Did",
+  "headings": [
+   "Help"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "Logo",
+   "VideoTip"
+  ],
+  "libs": [
+   "api",
+   "theme",
+   "tour",
+   "haptics",
+   "analytics"
+  ],
+  "api": [
+   "GET /api/help",
+   "GET /api/help/search",
+   "POST /api/help/${slug}/vote"
+  ],
+  "copy": [
+   "Thanks for letting us know.",
+   "Show me the tour again",
+   "No matches. Try different words, or Contact support from this screen&apos;s Support link.",
+   "A payment is missing"
+  ]
+ },
+ {
+  "route": "history",
+  "file": "src/app/history.tsx",
+  "lines": 139,
+  "title": "History",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "History"
+  ],
+  "buttons": [],
+  "empties": [
+   "No milestones yet / As you create and reach goals, they'll show up here as a timeline."
+  ],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "GradientBg",
+   "Logo",
+   "motion",
+   "EmptyState",
+   "Amount"
+  ],
+  "libs": [
+   "api",
+   "theme"
+  ],
+  "api": [
+   "GET /api/activity"
+  ],
+  "copy": []
+ },
+ {
+  "route": "ignored",
+  "file": "src/app/ignored.tsx",
+  "lines": 85,
+  "title": "Ignored",
+  "presentation": "stack",
+  "note": "Round 14 Part C: the rows marked \"Not mine\". They are kept, and counted nowhere (spending, safe to",
+  "headings": [],
+  "buttons": [],
+  "empties": [
+   "Could not load this list / Check your connection and try again.",
+   "Nothing ignored / When a transaction is not yours, tap Not mine on it and it will wait here."
+  ],
+  "components": [
+   "text",
+   "ui",
+   "EmptyState",
+   "LogoTile",
+   "Amount",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "haptics",
+   "theme",
+   "txnStore",
+   "txnDisplay",
+   "types"
+  ],
+  "api": [
+   "GET /api/transactions/ignored",
+   "POST /api/transactions/${t._id}/unignore"
+  ],
+  "copy": []
+ },
+ {
+  "route": "import-statement",
+  "file": "src/app/import-statement.tsx",
+  "lines": 448,
+  "title": "Choose File",
+  "presentation": "modal",
+  "note": "A row needs review when we're not fully sure of it (A6 confidence) and it isn't a",
+  "headings": [
+   "Import Statement"
+  ],
+  "buttons": [
+   "Choose File",
+   "Unlock & Read",
+   "Try again",
+   "Upload a different format"
+  ],
+  "empties": [],
+  "components": [
+   "LongWait",
+   "Scroll",
+   "text",
+   "AmountInput",
+   "ui",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "firstInsight",
+   "hints",
+   "format",
+   "theme",
+   "types"
+  ],
+  "api": [
+   "POST /api/upload-statement",
+   "POST /api/import-transactions",
+   "POST /api/support/tickets"
+  ],
+  "copy": [
+   "Upload a bank statement",
+   "CSV, Excel or PDF · up to 15 MB",
+   "Tip: download a digital (text) PDF from your bank app - scanned images can&apos;t be read.",
+   "Your file is read, then deleted. Only the transactions you save are kept.",
+   "Used once to open the file. We don&apos;t save it.",
+   "We weren&apos;t sure of this one: check it"
+  ]
+ },
+ {
+  "route": "income-report",
+  "file": "src/app/income-report.tsx",
+  "lines": 268,
+  "title": "",
+  "presentation": "modal",
+  "note": "Verified income & financial report (spec C6). Shows a preview of the summary and",
+  "headings": [
+   "Income report"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "Toast",
+   "ProPaywall",
+   "Amount",
+   "Name"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "theme",
+   "auth",
+   "pro",
+   "layoutRules"
+  ],
+  "api": [
+   "GET /api/reports/income-summary"
+  ],
+  "copy": [
+   "Avg. monthly income",
+   "Check before you share this",
+   "A summary generated from your own data, not a bank statement or a certified document."
+  ]
+ },
+ {
+  "route": "index",
+  "file": "src/app/(tabs)/index.tsx",
+  "lines": 972,
+  "title": "Quick look",
+  "presentation": "tab",
+  "note": "What we keep on the device so Home paints instantly on the next open.",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "HomeHero",
+   "HomeStories",
+   "QuickLookPeek",
+   "StatusChip",
+   "motionPrimitives",
+   "MoodBubble",
+   "AvatarArt",
+   "YouAvatar",
+   "HomeInsightCard",
+   "ui",
+   "Skeleton",
+   "OfflineState",
+   "Amount",
+   "ds",
+   "IncomeSheet",
+   "NumberExplainer",
+   "BankSetupCard",
+   "TrialChip",
+   "AccountSwitcher",
+   "ScreenTip",
+   "JourneyCard",
+   "Progress",
+   "section",
+   "Buttons",
+   "WeekOneCard",
+   "AnnouncementCard",
+   "AnkaraBand",
+   "FreshnessBar",
+   "LoaderContent",
+   "Toast",
+   "AttentionCard"
+  ],
+  "libs": [
+   "streak",
+   "avatarMood",
+   "avatarDayStore",
+   "avatarEvents",
+   "profileView",
+   "planView",
+   "homeView",
+   "actionQueue",
+   "actionCards",
+   "insightCalendar",
+   "centreView",
+   "insightSetCore",
+   "voice",
+   "greetingFact"
+  ],
+  "api": [
+   "GET /api/bills",
+   "GET /api/subscriptions",
+   "GET /api/regular-payments",
+   "GET /api/electricity/rhythm",
+   "GET /api/goals",
+   "GET /api/action-center/cards",
+   "GET /api/home/summary",
+   "GET /api/reminders",
+   "GET /api/notifications",
+   "GET /api/budgets"
+  ],
+  "copy": [
+   "Turn on automatic tracking or upload a statement to start",
+   "Add your monthly income. Takes 10 seconds."
+  ]
+ },
+ {
+  "route": "index",
+  "file": "src/app/index.tsx",
+  "lines": 43,
+  "title": "",
+  "presentation": "stack",
+  "note": "Entry gate: play the splash, wait for the stored token + prefs to restore,",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "AnimatedSplash",
+   "Logo"
+  ],
+  "libs": [
+   "auth",
+   "theme"
+  ],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "insight-history",
+  "file": "src/app/insight-history.tsx",
+  "lines": 103,
+  "title": "Past insights",
+  "presentation": "stack",
+  "note": "",
+  "headings": [],
+  "buttons": [],
+  "empties": [
+   "Nothing kept yet / Insights are saved here as they arrive, so you can come back to one later."
+  ],
+  "components": [
+   "text",
+   "SettingsParts",
+   "section",
+   "EmptyState"
+  ],
+  "libs": [
+   "auth",
+   "theme",
+   "insightHistory"
+  ],
+  "api": [],
+  "copy": [
+   "Nothing matches that. Try a shorter word, like food or transport."
+  ]
+ },
+ {
+  "route": "insights",
+  "file": "src/app/(tabs)/insights/index.tsx",
+  "lines": 786,
+  "title": "Insights",
+  "presentation": "tab",
+  "note": "",
+  "headings": [
+   "Insights"
+  ],
+  "buttons": [],
+  "empties": [
+   "No insights yet / Once a few transactions are in, your reads and patterns show up here."
+  ],
+  "components": [
+   "ds",
+   "Scroll",
+   "Buttons",
+   "ShareSheet",
+   "text",
+   "ui",
+   "GradientBg",
+   "Logo",
+   "motion",
+   "charts",
+   "LogoTile",
+   "AccountSwitcher",
+   "TopPeopleCard",
+   "Hint",
+   "EmptyState",
+   "Toast",
+   "ScreenTip",
+   "YouAvatar",
+   "InsightsScheduled",
+   "Amount",
+   "Name"
+  ],
+  "libs": [
+   "scrollTop",
+   "shareCardCopy",
+   "txnStore",
+   "insightsView",
+   "accountScope",
+   "hints",
+   "haptics",
+   "format",
+   "txnDisplay",
+   "theme",
+   "archetype",
+   "voice",
+   "streak",
+   "celebrateOnce"
+  ],
+  "api": [],
+  "copy": [
+   "No expenses in this period.",
+   "YOUR MONEY PERSONALITY",
+   "Net trend · last 6 months",
+   "Tap the line to see each month"
+  ]
+ },
+ {
+  "route": "login",
+  "file": "src/app/login.tsx",
+  "lines": 245,
+  "title": "",
+  "presentation": "stack",
+  "note": "",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "text",
+   "ui",
+   "OtpInput",
+   "GoogleButton",
+   "PinModal",
+   "AuthBackground",
+   "motion",
+   "Logo"
+  ],
+  "libs": [
+   "auth",
+   "api",
+   "theme",
+   "useT",
+   "googleAuth"
+  ],
+  "api": [],
+  "copy": [
+   "Tap to scan your fingerprint"
+  ]
+ },
+ {
+  "route": "missing-payment",
+  "file": "src/app/missing-payment.tsx",
+  "lines": 118,
+  "title": "",
+  "presentation": "stack",
+  "note": "Missing-payment finder (round6 Block 9, highest-value support tool): \"I sent/got",
+  "headings": [
+   "Find a missing payment"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "BankPicker",
+   "ui",
+   "Logo",
+   "Amount"
+  ],
+  "libs": [
+   "api",
+   "haptics",
+   "theme"
+  ],
+  "api": [
+   "GET /api/support/missing-payment"
+  ],
+  "copy": [
+   "Find a missing payment",
+   "Tell us which bank, and we will check whether it already made it in and, if not, why.",
+   "Found it - already here"
+  ]
+ },
+ {
+  "route": "money",
+  "file": "src/app/(tabs)/money.tsx",
+  "lines": 7,
+  "title": "",
+  "presentation": "tab",
+  "note": "The Money tab IS the ledger. The implementation lives in src/screens/TransactionsScreen",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [],
+  "libs": [],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "month-wrap-moment",
+  "file": "src/app/month-wrap-moment.tsx",
+  "lines": 71,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 14 Part B: month wrapped, on the first open on the 1st. Days tracked, the share of income saved",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "MomentShell",
+   "motion"
+  ],
+  "libs": [
+   "auth",
+   "theme",
+   "haptics",
+   "momentsView",
+   "momentSession",
+   "recaps"
+  ],
+  "api": [],
+  "copy": [
+   "Your month in review"
+  ]
+ },
+ {
+  "route": "notifications",
+  "file": "src/app/notifications.tsx",
+  "lines": 191,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 14 Part D: the notification centre. The server decides what each entry is and whether it is",
+  "headings": [
+   "Notifications"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "EmptyState",
+   "Logo",
+   "Scroll"
+  ],
+  "libs": [
+   "api",
+   "theme",
+   "hideAmounts",
+   "insightCalendar",
+   "centreView"
+  ],
+  "api": [
+   "GET /api/notifications",
+   "POST /api/notifications/${e._id}/act",
+   "POST /api/notifications/read-all"
+  ],
+  "copy": []
+ },
+ {
+  "route": "onboarding",
+  "file": "src/app/onboarding.tsx",
+  "lines": 131,
+  "title": "Shoprite Lekki",
+  "presentation": "stack",
+  "note": "Round 6, section 11: the signature animation (a messy bank text morphs into a",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ds",
+   "SignatureMorph"
+  ],
+  "libs": [
+   "haptics",
+   "theme"
+  ],
+  "api": [],
+  "copy": [
+   "It is never one big purchase. It is a transfer here, a top-up there. Automonie shows you the truth in seconds.",
+   "Automonie cannot move money out of your bank."
+  ]
+ },
+ {
+  "route": "owed-to-me",
+  "file": "src/app/owed-to-me.tsx",
+  "lines": 148,
+  "title": "Owed to you",
+  "presentation": "stack",
+  "note": "Owed to me (13.6): \"I lent this\" and \"Split this\" land here as records. Automonie",
+  "headings": [
+   "Owed to you"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "EmptyState",
+   "Logo"
+  ],
+  "libs": [
+   "api",
+   "theme"
+  ],
+  "api": [
+   "GET /api/owed-to-me",
+   "POST /api/owed-to-me/${r.id}/write-off",
+   "POST /api/owed-to-me/${r.id}/payback"
+  ],
+  "copy": []
+ },
+ {
+  "route": "pay-bill",
+  "file": "src/app/pay-bill.tsx",
+  "lines": 144,
+  "title": "Pay a bill",
+  "presentation": "stack",
+  "note": "Buy airtime or data, or pay for TV or electricity (only when the server has the",
+  "headings": [
+   "Provider"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "theme"
+  ],
+  "api": [
+   "GET /api/billpay/config",
+   "GET /api/billpay/variations",
+   "POST /api/billpay/verify",
+   "POST /api/billpay/checkout",
+   "POST /api/billpay/confirm"
+  ],
+  "copy": [
+   "Paying bills in Automonie isn’t available yet.",
+   "You pay by card on Paystack and we buy it straight away. If the provider declines, your payment is refunded."
+  ]
+ },
+ {
+  "route": "payday-moment",
+  "file": "src/app/payday-moment.tsx",
+  "lines": 59,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 14 Part B: the payday moment, on the first open after a salary is detected. The detection is",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "AvatarArt",
+   "MomentShell",
+   "motion"
+  ],
+  "libs": [
+   "auth",
+   "theme",
+   "haptics",
+   "format",
+   "momentsView",
+   "momentSession"
+  ],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "people",
+  "file": "src/app/people.tsx",
+  "lines": 285,
+  "title": "",
+  "presentation": "stack",
+  "note": "People & Family ledger (web parity with /people). Everyone the user sends to or",
+  "headings": [
+   "People &amp; Family"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "Toast",
+   "Name",
+   "Amount"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "theme"
+  ],
+  "api": [
+   "GET /api/contacts",
+   "POST /api/contacts/rebuild"
+  ],
+  "copy": [
+   "People &amp; Family",
+   "Everyone you send to and receive from. Tag someone and their transfers categorise themselves: now and next time.",
+   "Import a statement or paste bank alerts with transfers, and the people you transact with show up here.",
+   "Import transactions"
+  ]
+ },
+ {
+  "route": "plans",
+  "file": "src/app/plans.tsx",
+  "lines": 296,
+  "title": "Plans",
+  "presentation": "stack",
+  "note": "Plans: what you're on (and how long the Plus trial has left), the plans, and the",
+  "headings": [],
+  "buttons": [
+   "Manage in Google Play",
+   "Verify",
+   "Use another email",
+   "Send me a code",
+   "Send for checking",
+   "Use code"
+  ],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "Skeleton",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "auth",
+   "theme",
+   "playBilling"
+  ],
+  "api": [
+   "GET /api/billing/status",
+   "POST /api/billing/checkout",
+   "POST /api/billing/verify",
+   "POST /api/student/email",
+   "POST /api/student/email/verify",
+   "POST /api/student/code",
+   "POST /api/student/${kind}",
+   "POST /api/student/start"
+  ],
+  "copy": [
+   "Your Plus trial has ended. Everything you added stays; upgrade any time for the Plus features.",
+   "Your money in one place: imports, budgets, goals, insights.",
+   "For students and corps members. Verify below first.",
+   "Arrives with automatic bank sync.",
+   "Student verification",
+   "We delete the photo as soon as it’s checked.",
+   "Verification lasts a year; we remind you two weeks before it ends."
+  ]
+ },
+ {
+  "route": "practice",
+  "file": "src/app/practice.tsx",
+  "lines": 143,
+  "title": "Try it with a sample alert",
+  "presentation": "stack",
+  "note": "C2 (round9 Part C): practice mode. A real bank alert, parsed the same way the",
+  "headings": [],
+  "buttons": [
+   "Parse it",
+   "Sort it",
+   "Delete it",
+   "Try it for real with your own alert"
+  ],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "CategoryPicker",
+   "TxnRow",
+   "Celebrate",
+   "StatusChip"
+  ],
+  "libs": [
+   "confirm",
+   "haptics",
+   "theme",
+   "insights",
+   "types"
+  ],
+  "api": [],
+  "copy": [
+   "This is exactly what happens when a real bank alert lands. Nothing you do here is ever saved.",
+   "A bank alert, just like the real thing",
+   "It becomes a transaction",
+   "Deleted. That&apos;s it, nothing was saved.",
+   "Swipe the row left to sort it, or try below."
+  ]
+ },
+ {
+  "route": "privacy-centre",
+  "file": "src/app/privacy-centre.tsx",
+  "lines": 62,
+  "title": "Privacy centre",
+  "presentation": "stack",
+  "note": "Privacy centre: what the old \"Privacy and data\" card held, unchanged in behaviour and wording.",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "SettingsParts",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "auth",
+   "theme",
+   "exportPdf"
+  ],
+  "api": [
+   "GET /api/me",
+   "POST /api/me/training-optout"
+  ],
+  "copy": []
+ },
+ {
+  "route": "profile",
+  "file": "src/app/profile.tsx",
+  "lines": 367,
+  "title": "Money setup",
+  "presentation": "stack",
+  "note": "You (Screen Spec v1): who I am as a spender, what is left to set up, and where my",
+  "headings": [
+   ""
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Skeleton",
+   "text",
+   "ui",
+   "ds",
+   "Quests",
+   "InviteRow",
+   "ShareSheet",
+   "ProfileParts"
+  ],
+  "libs": [
+   "api",
+   "txnStore",
+   "tracking",
+   "xp",
+   "confirm",
+   "haptics",
+   "auth",
+   "pro",
+   "theme",
+   "archetype",
+   "streak",
+   "format",
+   "onboardingFlow",
+   "planView"
+  ],
+  "api": [
+   "GET /api/goals",
+   "GET /api/budgets",
+   "GET /api/accounts"
+  ],
+  "copy": [
+   "See your recap and share",
+   "Your money personality",
+   "Your money personality appears after a month of tracking."
+  ]
+ },
+ {
+  "route": "quick-log",
+  "file": "src/app/quick-log.tsx",
+  "lines": 190,
+  "title": "Save",
+  "presentation": "modal",
+  "note": "",
+  "headings": [
+   "Quick log"
+  ],
+  "buttons": [
+   "Save"
+  ],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "AmountInput",
+   "ui",
+   "CategoryPicker",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "haptics",
+   "writeQueue",
+   "quickLog",
+   "voiceInput",
+   "format",
+   "categoryStore",
+   "theme"
+  ],
+  "api": [],
+  "copy": [
+   "Tap the mic on your keyboard and just talk - or type it."
+  ]
+ },
+ {
+  "route": "recap",
+  "file": "src/app/recap.tsx",
+  "lines": 173,
+  "title": "",
+  "presentation": "stack",
+  "note": "",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "StoryViewer",
+   "Logo",
+   "ShareSheet"
+  ],
+  "libs": [
+   "api",
+   "txnDisplay",
+   "shareCardCopy",
+   "archetype",
+   "recaps",
+   "quests",
+   "theme",
+   "types"
+  ],
+  "api": [
+   "GET /api/transactions"
+  ],
+  "copy": [
+   "Nothing to recap here yet",
+   "Add or import a few transactions for this period and the recap comes alive."
+  ]
+ },
+ {
+  "route": "register",
+  "file": "src/app/register.tsx",
+  "lines": 167,
+  "title": "",
+  "presentation": "stack",
+  "note": "",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "text",
+   "ui",
+   "OtpInput",
+   "AuthBackground",
+   "Logo"
+  ],
+  "libs": [
+   "auth",
+   "api",
+   "theme",
+   "useT"
+  ],
+  "api": [
+   "POST /api/resend-verification"
+  ],
+  "copy": []
+ },
+ {
+  "route": "reminders",
+  "file": "src/app/reminders.tsx",
+  "lines": 156,
+  "title": "Add today’s transactions",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Reminders"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "GradientBg",
+   "motion",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "reminders",
+   "theme",
+   "smsCapture"
+  ],
+  "api": [],
+  "copy": [
+   "Stay on top of your money"
+  ]
+ },
+ {
+  "route": "review-transactions",
+  "file": "src/app/review-transactions.tsx",
+  "lines": 352,
+  "title": "",
+  "presentation": "modal",
+  "note": "One-at-a-time review deck (spec: \"make them determine one before the other\"). Walks",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "Toast",
+   "Amount"
+  ],
+  "libs": [
+   "undo",
+   "haptics",
+   "api",
+   "txnStore",
+   "quests",
+   "txnDisplay",
+   "categoryStore",
+   "format",
+   "theme",
+   "types"
+  ],
+  "api": [
+   "PUT /api/transactions/${t._id}",
+   "POST /api/transactions/${t._id}/mark-transfer",
+   "DELETE /api/transactions/${t._id}"
+  ],
+  "copy": [
+   "Transfer between my accounts",
+   "What do you want to call it?"
+  ]
+ },
+ {
+  "route": "sample-month",
+  "file": "src/app/sample-month.tsx",
+  "lines": 87,
+  "title": "Sample month",
+  "presentation": "stack",
+  "note": "C2 (round9 Part C): \"Sample month\". A brand-new user with no data yet can see",
+  "headings": [],
+  "buttons": [
+   "Connect my banks now"
+  ],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "ds",
+   "Amount"
+  ],
+  "libs": [
+   "haptics",
+   "theme",
+   "insights",
+   "types"
+  ],
+  "api": [],
+  "copy": [
+   "This is sample data. Connect your banks to see yours."
+  ]
+ },
+ {
+  "route": "scan-receipt",
+  "file": "src/app/scan-receipt.tsx",
+  "lines": 156,
+  "title": "Scan a receipt",
+  "presentation": "stack",
+  "note": "Scan a cash receipt (Plus). The text is read on the phone; only that text goes to",
+  "headings": [
+   "Check the details",
+   "Category"
+  ],
+  "buttons": [
+   "Choose a photo",
+   "Save as cash spending",
+   "Scan another"
+  ],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "CategoryPicker",
+   "ProPaywall",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "auth",
+   "pro",
+   "autoCapture",
+   "txnStore",
+   "theme"
+  ],
+  "api": [
+   "POST /api/receipts/parse",
+   "POST /api/transactions"
+  ],
+  "copy": [
+   "For cash spending. Card and transfer payments come in with your bank alerts, so there’s no need to scan those.",
+   "The text is read on your phone. The photo is never uploaded.",
+   "The shop or category was suggested from the receipt’s words. Amounts are only ever read by our rules."
+  ]
+ },
+ {
+  "route": "screen:BudgetScreen",
+  "file": "src/screens/BudgetScreen.tsx",
+  "lines": 370,
+  "title": "Delete this budget",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   ""
+  ],
+  "buttons": [
+   "Delete this budget"
+  ],
+  "empties": [],
+  "components": [
+   "ds",
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "Skeleton",
+   "GradientBg",
+   "motion",
+   "CategoryPicker",
+   "charts",
+   "EmptyState",
+   "Amount",
+   "BackRow"
+  ],
+  "libs": [
+   "undo",
+   "haptics",
+   "api",
+   "txnStore",
+   "cache",
+   "format",
+   "categoryStore",
+   "txnDisplay",
+   "theme",
+   "useT",
+   "types"
+  ],
+  "api": [
+   "GET /api/budgets",
+   "DELETE /api/budgets/${editing._id}",
+   "POST /api/budgets",
+   "POST /api/presets/corper",
+   "DELETE /api/budgets/${b._id}"
+  ],
+  "copy": [
+   "New corper? Start with ₦77k"
+  ]
+ },
+ {
+  "route": "screen:TransactionsScreen",
+  "file": "src/screens/TransactionsScreen.tsx",
+  "lines": 703,
+  "title": "Your transactions will show up here",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "",
+   "Money"
+  ],
+  "buttons": [],
+  "empties": [
+   "Your transactions will show up here / Turn on automatic tracking, or add one yourself.",
+   "Nothing matches those filters / Try changing or resetting them."
+  ],
+  "components": [
+   "Scroll",
+   "Toast",
+   "text",
+   "Hint",
+   "ui",
+   "BackRow",
+   "YouAvatar",
+   "EmptyState",
+   "Skeleton",
+   "Loading",
+   "OfflineState",
+   "FreshnessBar",
+   "TransferConfirmCard",
+   "MoneyRow",
+   "MoneyHeatmap",
+   "motionPrimitives",
+   "Amount",
+   "ErrorBoundary",
+   "MoneyFilterSheet",
+   "AccountSwitcher",
+   "MoneySearchResults",
+   "ChipRow"
+  ],
+  "libs": [
+   "writeQueue",
+   "writeQueueCore",
+   "haptics",
+   "undo",
+   "quests",
+   "insights",
+   "hints",
+   "bottomInset",
+   "homeCacheCore",
+   "cache",
+   "txnRowView",
+   "exportList",
+   "scrollTop",
+   "tabBadgeStore"
+  ],
+  "api": [
+   "PUT /api/transactions/${r._id}",
+   "PUT /api/transactions/${t._id}"
+  ],
+  "copy": [
+   "Log what it went on"
+  ]
+ },
+ {
+  "route": "settings",
+  "file": "src/app/settings.tsx",
+  "lines": 352,
+  "title": "Settings",
+  "presentation": "stack",
+  "note": "Settings (Round 11 Part H): grouped cards, search on top. Every setting from the old long list",
+  "headings": [],
+  "buttons": [
+   "Cancel"
+  ],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "SettingsParts",
+   "Buttons",
+   "StatusChip",
+   "ThemeReveal"
+  ],
+  "libs": [
+   "faceDown",
+   "confirm",
+   "api",
+   "auth",
+   "theme",
+   "comfort",
+   "dataSaver",
+   "momentSession",
+   "haptics",
+   "xp",
+   "reminders",
+   "format",
+   "settingsIndex"
+  ],
+  "api": [
+   "GET /api/accounts",
+   "GET /api/budgets",
+   "DELETE /api/me"
+  ],
+  "copy": [
+   "Nothing matches that. Try a shorter word, like theme or lock.",
+   "Tap a theme to switch the whole app.",
+   "Delete your account?"
+  ]
+ },
+ {
+  "route": "settings-beta",
+  "file": "src/app/settings-beta.tsx",
+  "lines": 85,
+  "title": "Beta and feedback",
+  "presentation": "stack",
+  "note": "Beta tester switch and the send-feedback form, moved from the old long Settings list unchanged.",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "SettingsParts",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "auth",
+   "theme",
+   "haptics"
+  ],
+  "api": [
+   "POST /api/feedback"
+  ],
+  "copy": []
+ },
+ {
+  "route": "settings-notifications",
+  "file": "src/app/settings-notifications.tsx",
+  "lines": 18,
+  "title": "Nudges and reminders",
+  "presentation": "stack",
+  "note": "Nudges and reminders: the daily reminders screen (log transactions, import SMS, scan receipts)",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "SettingsParts",
+   "NotificationSettings"
+  ],
+  "libs": [],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "settings-security",
+  "file": "src/app/settings-security.tsx",
+  "lines": 126,
+  "title": "Sign-in and password",
+  "presentation": "stack",
+  "note": "Sign-in and password: moved here from the old long Settings list, same behaviour and same copy",
+  "headings": [],
+  "buttons": [
+   "Update Password"
+  ],
+  "empties": [],
+  "components": [
+   "text",
+   "ui",
+   "PinModal",
+   "SettingsParts"
+  ],
+  "libs": [
+   "api",
+   "auth",
+   "theme"
+  ],
+  "api": [
+   "POST /api/change-password"
+  ],
+  "copy": [
+   "App lock secures each open; this fully signs you out after this long away."
+  ]
+ },
+ {
+  "route": "setup",
+  "file": "src/app/setup.tsx",
+  "lines": 370,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 16 Part G: the picker reads lib/providers.ts, which groups the places a Nigerian keeps",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "AmountInput",
+   "KeyboardAvoid",
+   "BirthdayField",
+   "ui",
+   "ds",
+   "LogoTile",
+   "AvatarArt"
+  ],
+  "libs": [
+   "api",
+   "haptics",
+   "auth",
+   "theme",
+   "providers",
+   "txnStore",
+   "bankRegistry",
+   "voice",
+   "moneyMath",
+   "format",
+   "avatar",
+   "avatarStore",
+   "onboardingFlow"
+  ],
+  "api": [
+   "PUT /api/me",
+   "PUT /api/me/banks"
+  ],
+  "copy": [
+   "What should we call you?",
+   "Just your first name.",
+   "This is you in the app. You can change everything later.",
+   "Before anything real lands, try it on a sample alert. Nothing you do here is saved.",
+   "Watch it turn into a transaction, then sort it yourself.",
+   "What a full month looks like, clearly marked as sample data.",
+   "When is your birthday?",
+   "So we can say happy birthday. Day and month only; we never ask for the year.",
+   "Where do you keep money?",
+   "Pick them all. We show the easiest way to connect each one."
+  ]
+ },
+ {
+  "route": "setup-check",
+  "file": "src/app/setup-check.tsx",
+  "lines": 186,
+  "title": "",
+  "presentation": "stack",
+  "note": "Round 9 B1.5: \"Check my setup\" - a single screen that answers \"is Automonie",
+  "headings": [
+   "Check my setup"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text"
+  ],
+  "libs": [
+   "haptics",
+   "format",
+   "theme",
+   "tracking",
+   "autoCapture",
+   "smsCapture"
+  ],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "share-confirm",
+  "file": "src/app/share-confirm.tsx",
+  "lines": 225,
+  "title": "",
+  "presentation": "modal",
+  "note": "Confirm sheet for a shared alert. Prefilled from the server's deterministic parse;",
+  "headings": [
+   "Amount",
+   "Direction",
+   "Description",
+   "Category"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "AmountInput",
+   "Toast"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "theme",
+   "txnDisplay",
+   "shareClient",
+   "autoCapture"
+  ],
+  "api": [],
+  "copy": [
+   "We weren’t fully sure on this one: check the fields below."
+  ]
+ },
+ {
+  "route": "shared",
+  "file": "src/app/shared.tsx",
+  "lines": 190,
+  "title": "Shared expenses",
+  "presentation": "stack",
+  "note": "Shared Expenses is switched off by a server flag; its entries stay on the device.",
+  "headings": [
+   "Shared",
+   "Paid by",
+   "Split between"
+  ],
+  "buttons": [],
+  "empties": [
+   "No one to split with yet / Add a person above, then log a shared expense to see who owes what."
+  ],
+  "components": [
+   "Scroll",
+   "text",
+   "AmountInput",
+   "ui",
+   "GradientBg",
+   "EmptyState",
+   "Toast"
+  ],
+  "libs": [
+   "serverFeatures",
+   "haptics",
+   "shared",
+   "format",
+   "theme"
+  ],
+  "api": [],
+  "copy": [
+   "Start by adding the person you’re splitting with, below.",
+   "Add a shared expense"
+  ]
+ },
+ {
+  "route": "smart-categorize",
+  "file": "src/app/smart-categorize.tsx",
+  "lines": 274,
+  "title": "",
+  "presentation": "stack",
+  "note": "Smart categorise (Plus):",
+  "headings": [
+   "Smart categorise"
+  ],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "Scroll",
+   "text",
+   "Toast",
+   "ProPaywall"
+  ],
+  "libs": [
+   "haptics",
+   "api",
+   "theme"
+  ],
+  "api": [
+   "GET /api/ai/purpose/candidates",
+   "POST /api/ai/purpose/infer",
+   "GET /api/ai/merchants/suggest",
+   "POST /api/ai/purpose/apply"
+  ],
+  "copy": [
+   "Spending marked “Other”",
+   "Recurring transfers",
+   "Nothing to sort right now.",
+   "When you have recurring transfers without a category, they&apos;ll show up here.",
+   "Suggestions aren&apos;t switched on yet: your list is ready for when they are."
+  ]
+ },
+ {
+  "route": "sms-import",
+  "file": "src/app/sms-import.tsx",
+  "lines": 630,
+  "title": "",
+  "presentation": "modal",
+  "note": "Build the `_parse` training-metadata for an imported row (original parse + raw",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "SmsPrePermission",
+   "HowTrackingSheet",
+   "text",
+   "AmountInput",
+   "ui",
+   "CategoryPicker",
+   "BankPicker",
+   "Toast",
+   "Amount"
+  ],
+  "libs": [
+   "smsHistory",
+   "smsSenders",
+   "smsCapture",
+   "api",
+   "firstInsight",
+   "haptics",
+   "smsParser",
+   "types",
+   "categoryStore",
+   "format",
+   "theme",
+   "useT"
+  ],
+  "api": [
+   "POST /api/import-transactions"
+  ],
+  "copy": [
+   "Auto-read with low confidence - double-check the details"
+  ]
+ },
+ {
+  "route": "split",
+  "file": "src/app/split.tsx",
+  "lines": 262,
+  "title": "Split",
+  "presentation": "stack",
+  "note": "Split a transaction (Round 14, Part F). Split one payment across categories; the last line is always",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "AmountInput",
+   "ui",
+   "Amount",
+   "CategoryPicker",
+   "Toast"
+  ],
+  "libs": [
+   "api",
+   "undo",
+   "haptics",
+   "confirm",
+   "theme",
+   "txnStore",
+   "txnDisplay",
+   "splitMath",
+   "types"
+  ],
+  "api": [
+   "GET /api/transactions/${id}/split",
+   "POST /api/transactions/${original._id}/split",
+   "POST /api/transactions/${oid}/unsplit",
+   "POST /api/transactions/${id}/unsplit"
+  ],
+  "copy": [
+   "Could not load this payment. Go back and try again.",
+   "Not counted in your spending",
+   "The last part is whatever is left, so everything adds up.",
+   "Split with a friend"
+  ]
+ },
+ {
+  "route": "statements",
+  "file": "src/app/statements.tsx",
+  "lines": 165,
+  "title": "Your imports",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Your imports"
+  ],
+  "buttons": [],
+  "empties": [
+   "No statements yet / Each statement you upload shows here, so you can see what came in and remove a whole upload if it was the wrong one."
+  ],
+  "components": [
+   "Scroll",
+   "text",
+   "ui",
+   "Logo",
+   "EmptyState",
+   "Amount"
+  ],
+  "libs": [
+   "api",
+   "format",
+   "theme",
+   "types",
+   "imports"
+  ],
+  "api": [
+   "GET /api/transactions",
+   "DELETE /api/transactions/batch/${b.batchId}"
+  ],
+  "copy": [
+   "Deleting a statement removes every transaction that was imported in that upload."
+  ]
+ },
+ {
+  "route": "subscriptions",
+  "file": "src/app/subscriptions.tsx",
+  "lines": 442,
+  "title": "Subscriptions",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Subscriptions",
+   "Frequency"
+  ],
+  "buttons": [
+   "Reactivate",
+   "Cancel",
+   "Save"
+  ],
+  "empties": [
+   "No subscriptions / Add one manually, or pull in a detected subscription below."
+  ],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "EmptyState",
+   "Skeleton",
+   "Toast",
+   "motion",
+   "ProPaywall",
+   "ScreenTip",
+   "Name",
+   "Amount"
+  ],
+  "libs": [
+   "haptics",
+   "undo",
+   "api",
+   "theme",
+   "auth",
+   "pro",
+   "types"
+  ],
+  "api": [
+   "GET /api/subscriptions",
+   "GET /api/subscriptions/detect",
+   "PUT /api/subscriptions/${editing._id}",
+   "POST /api/subscriptions",
+   "POST /api/subscriptions/dismiss-detected",
+   "POST /api/subscriptions/${s._id}/start-cancel",
+   "POST /api/subscriptions/${s._id}/mark-cancelled",
+   "POST /api/subscriptions/${s._id}/keep",
+   "DELETE /api/subscriptions/${s._id}"
+  ],
+  "copy": [
+   "Estimated monthly spend",
+   "It&apos;s cancelled",
+   "Detected from statements",
+   "Open cancellation page",
+   "After you cancel, we&apos;ll watch your transactions and tell you if it charges again, so you know it actually stopped."
+  ]
+ },
+ {
+  "route": "support",
+  "file": "src/app/support.tsx",
+  "lines": 222,
+  "title": "Support",
+  "presentation": "stack",
+  "note": "",
+  "headings": [
+   "Support",
+   "Topic",
+   "Your tickets"
+  ],
+  "buttons": [
+   "Send Message"
+  ],
+  "empties": [],
+  "components": [
+   "KeyboardAvoid",
+   "Scroll",
+   "text",
+   "ui",
+   "Logo"
+  ],
+  "libs": [
+   "api",
+   "format",
+   "theme",
+   "tracking",
+   "logBuffer",
+   "types"
+  ],
+  "api": [
+   "GET /api/support/tickets",
+   "GET /api/support/info",
+   "POST /api/support/tickets"
+  ],
+  "copy": [
+   "Share my app version, device and setup-check results to help diagnose this faster. Never my transactions or messages."
+  ]
+ },
+ {
+  "route": "transaction",
+  "file": "src/app/transaction.tsx",
+  "lines": 576,
+  "title": "",
+  "presentation": "stack",
+  "note": "Transaction detail v2 (Round 14, Part C). Board order: large logo, merchant, amount, date and source",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "SourcePicker",
+   "Scroll",
+   "text",
+   "LogoTile",
+   "NewBudgetSheet",
+   "ProPaywall",
+   "Toast",
+   "TxnProvenance",
+   "ReportProblem",
+   "Amount"
+  ],
+  "libs": [
+   "api",
+   "writeQueue",
+   "haptics",
+   "confirm",
+   "undo",
+   "theme",
+   "txnStore",
+   "whyCategory",
+   "txnDisplay",
+   "auth",
+   "pro",
+   "txnDetailView",
+   "receiptPhotos",
+   "moneyView"
+  ],
+  "api": [
+   "GET /api/transactions/${id}/person",
+   "GET /api/transactions/${id}/context",
+   "PUT /api/transactions/${t._id}",
+   "POST /api/transactions/${t._id}/apply-rule",
+   "GET /api/rules",
+   "DELETE /api/rules/${r.id}",
+   "POST /api/transactions/${t._id}/mark-transfer",
+   "POST /api/transactions/${t._id}/unmark-transfer",
+   "POST /api/transactions/${t._id}/not-transaction",
+   "DELETE /api/transactions/${t._id}"
+  ],
+  "copy": [
+   "This transaction is no longer here.",
+   "Could not load it. Check your connection and try again.",
+   "The original text was not kept for this one.",
+   "Edit amount or date",
+   "Kept on this phone only. It is not uploaded and will not be on a new phone."
+  ]
+ },
+ {
+  "route": "transactions",
+  "file": "src/app/transactions.tsx",
+  "lines": 4,
+  "title": "",
+  "presentation": "stack",
+  "note": "Pushed copy of the Money ledger (Home tiles, \"See all\"). Not a tab: the tab bar is Home, Money, +, Insights, Plan.",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [],
+  "libs": [],
+  "api": [],
+  "copy": []
+ },
+ {
+  "route": "wrapped",
+  "file": "src/app/wrapped.tsx",
+  "lines": 156,
+  "title": "",
+  "presentation": "modal",
+  "note": "",
+  "headings": [],
+  "buttons": [],
+  "empties": [],
+  "components": [
+   "text",
+   "Logo",
+   "ShareSheet"
+  ],
+  "libs": [
+   "api",
+   "txnDisplay",
+   "archetype",
+   "shareCardCopy",
+   "theme",
+   "types"
+  ],
+  "api": [
+   "GET /api/transactions"
+  ],
+  "copy": [
+   "Not enough for a Wrapped yet",
+   "Add or import a few months of transactions and your year-in-review will come alive."
+  ]
+ }
+]

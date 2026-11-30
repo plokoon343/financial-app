@@ -1,0 +1,1057 @@
+[
+ {
+  "file": "AccountBadge.tsx",
+  "lines": 52,
+  "exports": [
+   "AccountBadge"
+  ],
+  "note": ""
+ },
+ {
+  "file": "AccountSwitcher.tsx",
+  "lines": 132,
+  "exports": [
+   "AccountSwitcher"
+  ],
+  "note": "A compact account selector. Scopes the whole app (Home, Insights, Money) to one"
+ },
+ {
+  "file": "Amount.tsx",
+  "lines": 149,
+  "exports": [
+   "amountStyle",
+   "Amount",
+   "DisplayAmount"
+  ],
+  "note": "A naira amount. This is the chokepoint for \"Hide amounts\" (Round 12 Part B): with hide on it"
+ },
+ {
+  "file": "AmountInput.tsx",
+  "lines": 167,
+  "exports": [
+   "AmountInput"
+  ],
+  "note": "Round 14 Part G (U10): the amount field for the whole app. Tapping it opens a number pad"
+ },
+ {
+  "file": "AnimatedSplash.tsx",
+  "lines": 86,
+  "exports": [
+   "AnimatedSplash"
+  ],
+  "note": ""
+ },
+ {
+  "file": "AnkaraBand.tsx",
+  "lines": 49,
+  "exports": [
+   "AnkaraBand"
+  ],
+  "note": ""
+ },
+ {
+  "file": "AnnouncementCard.tsx",
+  "lines": 68,
+  "exports": [
+   "AnnouncementCard"
+  ],
+  "note": "The one announcement card, directly under the Home hero. Never over the numbers."
+ },
+ {
+  "file": "AppLock.tsx",
+  "lines": 131,
+  "exports": [
+   "AppLock"
+  ],
+  "note": ""
+ },
+ {
+  "file": "AskFreeView.tsx",
+  "lines": 100,
+  "exports": [
+   "AskFreeView"
+  ],
+  "note": "First-time Free view of Ask: what it does, three things to try, and the way into"
+ },
+ {
+  "file": "AskHowSheet.tsx",
+  "lines": 55,
+  "exports": [
+   "AskHowSheet"
+  ],
+  "note": "\"How Ask works\": shared by the chat and the first-time Free view. Every line is"
+ },
+ {
+  "file": "AttentionCard.tsx",
+  "lines": 72,
+  "exports": [
+   "AttentionCard"
+  ],
+  "note": "The \"needs your attention\" card. Renders nothing when there's nothing to do,"
+ },
+ {
+  "file": "AuthBackground.tsx",
+  "lines": 21,
+  "exports": [
+   "AuthBackground"
+  ],
+  "note": "The vermicular texture, used as a SUBTLE branded backdrop on the auth screens"
+ },
+ {
+  "file": "AvatarArt.tsx",
+  "lines": 70,
+  "exports": [
+   "AvatarArt",
+   "useAvatarConfig",
+   "UserAvatar"
+  ],
+  "note": ""
+ },
+ {
+  "file": "avatarParts.tsx",
+  "lines": 445,
+  "exports": [
+   "isDeep",
+   "BackHair",
+   "OutfitBody",
+   "Scarf",
+   "FacialHairLayer",
+   "MoodEyes"
+  ],
+  "note": "Round 13 Part B: the avatar's layered SVG parts, drawn in a 48 x 48 box in the Soft Clay style"
+ },
+ {
+  "file": "BackRow.tsx",
+  "lines": 28,
+  "exports": [
+   "BackRow"
+  ],
+  "note": ""
+ },
+ {
+  "file": "BankLogo.tsx",
+  "lines": 41,
+  "exports": [
+   "BankLogo"
+  ],
+  "note": "A bank or wallet's logo, bundled in the app (never fetched). Give the registry"
+ },
+ {
+  "file": "BankPicker.tsx",
+  "lines": 173,
+  "exports": [
+   "BankPicker"
+  ],
+  "note": ""
+ },
+ {
+  "file": "BankSetupCard.tsx",
+  "lines": 99,
+  "exports": [
+   "BankSetupCard"
+  ],
+  "note": "The banks the user said they use at onboarding, with the easiest supported way to"
+ },
+ {
+  "file": "BetterMonthCard.tsx",
+  "lines": 40,
+  "exports": [
+   "BetterMonthCard"
+  ],
+  "note": "\"Better than last month\" card (C5): a positive nudge, only shown when there's a"
+ },
+ {
+  "file": "BirthdayConfetti.tsx",
+  "lines": 82,
+  "exports": [
+   "BirthdayConfetti"
+  ],
+  "note": "Still scatter: clear of the headline, derived from each piece's own x."
+ },
+ {
+  "file": "BirthdayField.tsx",
+  "lines": 90,
+  "exports": [
+   "birthdayValid",
+   "BirthdayField"
+  ],
+  "note": "A real day in that month (29 February is allowed). Empty or half-filled is \"not set\"."
+ },
+ {
+  "file": "BrandCover.tsx",
+  "lines": 72,
+  "exports": [
+   "BrandCover"
+  ],
+  "note": ""
+ },
+ {
+  "file": "BudgetJars.tsx",
+  "lines": 91,
+  "exports": [
+   "BudgetJars"
+  ],
+  "note": "Round 11 Part F, piece 2: budgets as jars. A static fill level with a slightly wavy top edge,"
+ },
+ {
+  "file": "Buttons.tsx",
+  "lines": 227,
+  "exports": [
+   "primaryCount",
+   "Primary",
+   "Secondary",
+   "Tertiary",
+   "QuietLink",
+   "Destructive"
+  ],
+  "note": "---------------------------------------------------------------------------"
+ },
+ {
+  "file": "CardTexture.tsx",
+  "lines": 18,
+  "exports": [
+   "CardTexture"
+  ],
+  "note": "The bolder vermicular texture, scoped to a single hero card (like the"
+ },
+ {
+  "file": "CategoryPicker.tsx",
+  "lines": 128,
+  "exports": [
+   "CategoryPicker"
+  ],
+  "note": "The catch-all names we no longer offer as a bland selectable chip. Tapping"
+ },
+ {
+  "file": "Celebrate.tsx",
+  "lines": 129,
+  "exports": [
+   "celebrate",
+   "CelebrationHost"
+  ],
+  "note": "One-shot confetti celebration for milestone moments (goal reached, debt"
+ },
+ {
+  "file": "charts.tsx",
+  "lines": 196,
+  "exports": [
+   "DonutChart",
+   "LineChart"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ChipRow.tsx",
+  "lines": 53,
+  "exports": [
+   "CHIP_START_PAD",
+   "ChipRow"
+  ],
+  "note": "Round 12 Part F (O5): a horizontal row of chips with a 16 dp start padding, so the first chip"
+ },
+ {
+  "file": "ComingSoon.tsx",
+  "lines": 87,
+  "exports": [
+   "ComingSoon"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ds.tsx",
+  "lines": 292,
+  "exports": [
+   "T",
+   "useBottomSpace",
+   "SP",
+   "RADIUS",
+   "Eyebrow",
+   "HeroCard"
+  ],
+  "note": "Type scale (Poppins). Spread into a style: <Text style={[T.body, ...]}>."
+ },
+ {
+  "file": "EmptyState.tsx",
+  "lines": 116,
+  "exports": [
+   "EmptyState"
+  ],
+  "note": "On-brand, theme-aware spot illustrations built from SVG primitives - no image"
+ },
+ {
+  "file": "ErrorBoundary.tsx",
+  "lines": 83,
+  "exports": [],
+  "note": "NOTE: uses react-native's own Text (not the Poppins wrapper) so the fallback"
+ },
+ {
+  "file": "FaceDownHide.tsx",
+  "lines": 47,
+  "exports": [
+   "FaceDownHide"
+  ],
+  "note": "Round 14 Part G: mounted once at the root. Renders nothing. Listens to the accelerometer only"
+ },
+ {
+  "file": "FeatureCard.tsx",
+  "lines": 54,
+  "exports": [
+   "FeatureCard"
+  ],
+  "note": "Bold \"filled\" money card (design Variant A): a two-tone colour tile with a"
+ },
+ {
+  "file": "FreshnessBar.tsx",
+  "lines": 67,
+  "exports": [
+   "FreshnessBar"
+  ],
+  "note": "Round 13 Part A: the line that stops cached figures looking live. Cached Home always carries"
+ },
+ {
+  "file": "GoalCoinStack.tsx",
+  "lines": 89,
+  "exports": [
+   "CoinStack",
+   "GoalCoinCard"
+  ],
+  "note": "Round 11 Part F, piece 3: a goal as a coin stack. Filled coins for progress, dashed outlines"
+ },
+ {
+  "file": "GoogleButton.tsx",
+  "lines": 51,
+  "exports": [
+   "GoogleButton"
+  ],
+  "note": "Continue-with-Google button. Runs the native Google Sign-In and hands the"
+ },
+ {
+  "file": "GradientBg.tsx",
+  "lines": 17,
+  "exports": [
+   "GradientBg"
+  ],
+  "note": "Round 14b item 5: the screen ground is the flat theme canvas on all three themes (no gradient)."
+ },
+ {
+  "file": "Hint.tsx",
+  "lines": 31,
+  "exports": [
+   "Hint"
+  ],
+  "note": "A small, dismissible just-in-time tip. Subtle (tinted, one line or two), never"
+ },
+ {
+  "file": "HomeHero.tsx",
+  "lines": 130,
+  "exports": [
+   "useHeroGround",
+   "STATUS_COPY",
+   "HeroPill",
+   "HomeHero",
+   "SlimHeroBar",
+   "HeroAmount"
+  ],
+  "note": "Round 11 Part C: the Home hero, and the slim bar it collapses into on scroll."
+ },
+ {
+  "file": "HomeInsightCard.tsx",
+  "lines": 85,
+  "exports": [
+   "HomeInsightCard"
+  ],
+  "note": "Round 13 Part C (I4): the Home insight card is a swipeable set of up to three (\"INSIGHT · 2 OF 3\"). The set is built"
+ },
+ {
+  "file": "HomeStories.tsx",
+  "lines": 127,
+  "exports": [
+   "storyLabel",
+   "HomeStories"
+  ],
+  "note": "Round 11 Part C: the stories row. Every story here is a real recap the app can open"
+ },
+ {
+  "file": "HowTrackingSheet.tsx",
+  "lines": 53,
+  "exports": [
+   "HowTrackingSheet"
+  ],
+  "note": "\"How automatic tracking works\": shared by the + sheet's Automatic tracking screen"
+ },
+ {
+  "file": "IconTile.tsx",
+  "lines": 38,
+  "exports": [
+   "useTone",
+   "IconTile"
+  ],
+  "note": ""
+ },
+ {
+  "file": "IncomePrompt.tsx",
+  "lines": 133,
+  "exports": [
+   "IncomePrompt"
+  ],
+  "note": "Progressive profiling (onboarding spec): ask for monthly income ONCE, and only"
+ },
+ {
+  "file": "IncomeSheet.tsx",
+  "lines": 85,
+  "exports": [
+   "IncomeSheet"
+  ],
+  "note": "The monthly-income question, asked from the Home hero (\"See what's safe to"
+ },
+ {
+  "file": "InsightCarousel.tsx",
+  "lines": 58,
+  "exports": [
+   "InsightCarousel"
+  ],
+  "note": "\"The Automonie read\": the insights swipe sideways, \"1 of 4\", each one tappable."
+ },
+ {
+  "file": "InsightFeedbackRow.tsx",
+  "lines": 44,
+  "exports": [
+   "InsightFeedbackRow"
+  ],
+  "note": "Round 13 Part C (I19): \"Useful\" and \"Not for me\" under an insight card. Stored per person and per insight type on"
+ },
+ {
+  "file": "InsightsScheduled.tsx",
+  "lines": 104,
+  "exports": [
+   "ScheduledInsights",
+   "Comparisons"
+  ],
+  "note": "Round 13 Part C, for the Insights tab. Two blocks:"
+ },
+ {
+  "file": "InviteRow.tsx",
+  "lines": 48,
+  "exports": [
+   "InviteRow"
+  ],
+  "note": ""
+ },
+ {
+  "file": "JourneyCard.tsx",
+  "lines": 94,
+  "exports": [
+   "JourneyCard"
+  ],
+  "note": "The first-month card (Round 10 Part E). The server decides which planned moment is today's"
+ },
+ {
+  "file": "KeyboardAvoid.tsx",
+  "lines": 31,
+  "exports": [
+   "KeyboardAvoid"
+  ],
+  "note": "Only the 'height' | 'padding' | 'translate-with-padding' branch of"
+ },
+ {
+  "file": "LoaderContent.tsx",
+  "lines": 155,
+  "exports": [
+   "LoaderContent"
+  ],
+  "note": "Round 13 Part A: the loader screen with content (canvas board \"Loader with content\")."
+ },
+ {
+  "file": "Loading.tsx",
+  "lines": 68,
+  "exports": [
+   "useLoaderShape",
+   "Loading"
+  ],
+  "note": ""
+ },
+ {
+  "file": "Logo.tsx",
+  "lines": 48,
+  "exports": [
+   "LogoMark",
+   "LogoFull",
+   "Loader"
+  ],
+  "note": "The gradient mark on its own."
+ },
+ {
+  "file": "LogoTile.tsx",
+  "lines": 70,
+  "exports": [
+   "LogoTile"
+  ],
+  "note": "Round 11 Part A: the merchant tile. Fallback chain, in order:"
+ },
+ {
+  "file": "LongWait.tsx",
+  "lines": 45,
+  "exports": [
+   "LongWait"
+  ],
+  "note": ""
+ },
+ {
+  "file": "MomentHost.tsx",
+  "lines": 106,
+  "exports": [
+   "MomentHost"
+  ],
+  "note": "Round 14 Part B: the single owner of every full-screen interruption. It fetches announcements"
+ },
+ {
+  "file": "MomentShell.tsx",
+  "lines": 58,
+  "exports": [
+   "MomentShell"
+  ],
+  "note": ""
+ },
+ {
+  "file": "MoneyFilterSheet.tsx",
+  "lines": 133,
+  "exports": [
+   "MoneyFilterSheet"
+  ],
+  "note": "The Filter sheet (Money spec): Show, Categories, Banks, Sort by, and the switch that"
+ },
+ {
+  "file": "MoneyHeatmap.tsx",
+  "lines": 124,
+  "exports": [
+   "MoneyHeatmap"
+  ],
+  "note": "Round 11 Part E: the spending-days heatmap. One cell per day; more spent = a stronger step of"
+ },
+ {
+  "file": "MoneyRow.tsx",
+  "lines": 224,
+  "exports": [
+   "MONEY_ROW_HEIGHT",
+   "MoneyRow"
+  ],
+  "note": "The swipe tiles sit inside a gesture-handler view, so they use its own Pressable; the plain one"
+ },
+ {
+  "file": "MoneySearchResults.tsx",
+  "lines": 103,
+  "exports": [
+   "MoneySearchResults"
+  ],
+  "note": "Round 13 Part D: the People, Merchants and Categories found by the one search on Money."
+ },
+ {
+  "file": "MoodBubble.tsx",
+  "lines": 65,
+  "exports": [
+   "BUBBLE_MS",
+   "useMoodBubble",
+   "MoodBubble"
+  ],
+  "note": ""
+ },
+ {
+  "file": "motion.tsx",
+  "lines": 102,
+  "exports": [
+   "MOTION",
+   "useReducedMotion",
+   "useCountUp",
+   "FadeInUp",
+   "PressScale"
+  ],
+  "note": "Round 6, section 10/11: the named motion vocabulary. Every animation in the"
+ },
+ {
+  "file": "motionPrimitives.tsx",
+  "lines": 140,
+  "exports": [
+   "usePressSpring",
+   "RollingNumber",
+   "StaggerItem",
+   "useSheetAnimationConfigs",
+   "useSheetSlide",
+   "useEntranceProgress"
+  ],
+  "note": "Round 11 Part A motion primitives (Reanimated). Each one reads the system reduce-motion"
+ },
+ {
+  "file": "Name.tsx",
+  "lines": 27,
+  "exports": [
+   "Name"
+  ],
+  "note": "Round 12 Part F (O3): names never get a hard cut. In a list a name takes up to two lines, in a"
+ },
+ {
+  "file": "NewBudgetSheet.tsx",
+  "lines": 122,
+  "exports": [
+   "NewBudgetSheet"
+  ],
+  "note": "\"New budget\" sheet (Plan spec). Monthly budgets only for now: weekly and every-2-weeks"
+ },
+ {
+  "file": "NotificationSettings.tsx",
+  "lines": 184,
+  "exports": [
+   "NotificationSettings"
+  ],
+  "note": "Push notification settings: a switch per kind of nudge, and whether amounts may"
+ },
+ {
+  "file": "NumberExplainer.tsx",
+  "lines": 65,
+  "exports": [
+   "NumberExplainer"
+  ],
+  "note": "Number explainer (round6 Block 9): tap any total to see how it was worked out,"
+ },
+ {
+  "file": "OfflineState.tsx",
+  "lines": 45,
+  "exports": [
+   "OfflineState"
+  ],
+  "note": ""
+ },
+ {
+  "file": "OtpInput.tsx",
+  "lines": 58,
+  "exports": [
+   "OtpInput"
+  ],
+  "note": "OTP entry rendered as N boxes, backed by a single hidden TextInput. Using one"
+ },
+ {
+  "file": "PartyHatAvatar.tsx",
+  "lines": 30,
+  "exports": [
+   "PartyHatAvatar"
+  ],
+  "note": ""
+ },
+ {
+  "file": "PersonChip.tsx",
+  "lines": 89,
+  "exports": [
+   "PersonChip"
+  ],
+  "note": "The person on a transaction, shown on its detail screen. Tap to say who they are;"
+ },
+ {
+  "file": "PillTabBar.tsx",
+  "lines": 97,
+  "exports": [
+   "PillTabBar"
+  ],
+  "note": "Round 11 board: the active tab gets a mint pill (60 x 32, 16 radius, behind the icon only) behind its icon, and the centre +"
+ },
+ {
+  "file": "PinModal.tsx",
+  "lines": 147,
+  "exports": [
+   "PinPad",
+   "PinModal"
+  ],
+  "note": "The dots + numeric keypad. Used both inline (login) and inside PinModal."
+ },
+ {
+  "file": "PlanForecastChart.tsx",
+  "lines": 55,
+  "exports": [
+   "PlanForecastChart"
+  ],
+  "note": "The Plan forecast line (70 tall): solid for the days so far, dashed for the projection to"
+ },
+ {
+  "file": "PlanTimeline.tsx",
+  "lines": 108,
+  "exports": [
+   "PlanTimeline"
+  ],
+  "note": "Round 11 Part F, piece 1: \"Until payday\". Today is a dot on the bar, each bill or renewal due"
+ },
+ {
+  "file": "PrivacyGuard.tsx",
+  "lines": 45,
+  "exports": [
+   "PrivacyGuard"
+  ],
+  "note": "Privacy hardening:"
+ },
+ {
+  "file": "ProfileParts.tsx",
+  "lines": 215,
+  "exports": [
+   "IdentityCard",
+   "StatsStrip",
+   "BadgeShelf",
+   "MyCards"
+  ],
+  "note": "Round 11 Part G: the pieces of the Profile board. Each takes plain values; the screen decides where"
+ },
+ {
+  "file": "Progress.tsx",
+  "lines": 79,
+  "exports": [
+   "ProgressCard",
+   "SamplePreview"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ProPaywall.tsx",
+  "lines": 141,
+  "exports": [
+   "ProPaywall"
+  ],
+  "note": "Reusable Plus paywall (monetization gating for C6 report export + C1 cancellation)."
+ },
+ {
+  "file": "Quests.tsx",
+  "lines": 79,
+  "exports": [
+   "Quests"
+  ],
+  "note": "C4: replaces \"Finish setting up\" once that's done. Same small-celebration"
+ },
+ {
+  "file": "QuickAddSheet.tsx",
+  "lines": 119,
+  "exports": [
+   "QuickAddSheet"
+  ],
+  "note": "The sheet behind the center + button: the ways to put money data in, and a status"
+ },
+ {
+  "file": "QuickLookPeek.tsx",
+  "lines": 58,
+  "exports": [
+   "QuickLookPeek"
+  ],
+  "note": "Round 11 Part C: the Quick look peek stack. The top card of the real queue (the same one"
+ },
+ {
+  "file": "RecapCard.tsx",
+  "lines": 63,
+  "exports": [
+   "RecapCard"
+  ],
+  "note": "round6 7.2: this used to be a Modal takeover on Home (\"your recap just"
+ },
+ {
+  "file": "ReportProblem.tsx",
+  "lines": 94,
+  "exports": [
+   "ReportProblem"
+  ],
+  "note": "\"Report a problem\" from the spot (round6 Block 9): a short note plus the item's"
+ },
+ {
+  "file": "Ring.tsx",
+  "lines": 34,
+  "exports": [
+   "Ring"
+  ],
+  "note": "A simple circular progress ring (SVG). `progress` is 0-1. Put center content"
+ },
+ {
+  "file": "SavingsCard.tsx",
+  "lines": 72,
+  "exports": [
+   "SavingsCard"
+  ],
+  "note": "Round 13 Part H: the Savings and investments card on Plan. Each app shows \"Put in\", the"
+ },
+ {
+  "file": "ScallopBadge.tsx",
+  "lines": 38,
+  "exports": [
+   "scallopPath",
+   "ScallopBadge"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ScreenTip.tsx",
+  "lines": 16,
+  "exports": [
+   "ScreenTip"
+  ],
+  "note": "The one tip a main screen shows the first time it opens, then never again on this"
+ },
+ {
+  "file": "Scroll.tsx",
+  "lines": 27,
+  "exports": [
+   "ScrollView",
+   "useSheetInset"
+  ],
+  "note": "Round 14b item 4: the one bottom-inset hook lives in lib/bottomInset.ts; this re-exports it."
+ },
+ {
+  "file": "section.tsx",
+  "lines": 109,
+  "exports": [
+   "Card",
+   "Region",
+   "SectionHeading",
+   "Hairline"
+  ],
+  "note": ""
+ },
+ {
+  "file": "SettingsParts.tsx",
+  "lines": 137,
+  "exports": [
+   "SettingsCard",
+   "DangerZone",
+   "SettingsRow",
+   "SettingsHeader",
+   "SettingsScreen",
+   "SettingsDivider"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ShareCard.tsx",
+  "lines": 145,
+  "exports": [
+   "SHARE_SIZE",
+   "ShareCard"
+  ],
+  "note": "Cropped illustrations, built by scripts/build-share-art.py from the personality art. They carry"
+ },
+ {
+  "file": "ShareIntentHandler.tsx",
+  "lines": 74,
+  "exports": [
+   "ShareIntentHandler"
+  ],
+  "note": "Receives a share-sheet intent (any transaction alert text) and drives it into the"
+ },
+ {
+  "file": "ShareSheet.tsx",
+  "lines": 132,
+  "exports": [
+   "useShareSheet"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ShortcutHandler.tsx",
+  "lines": 61,
+  "exports": [
+   "ShortcutHandler"
+  ],
+  "note": "Round 14 Part E: long-press the app icon, tap a shortcut. Renders null."
+ },
+ {
+  "file": "SignatureMorph.tsx",
+  "lines": 58,
+  "exports": [
+   "SignatureMorph"
+  ],
+  "note": "Round 6, section 11: the one signature move - a messy bank text morphs into a"
+ },
+ {
+  "file": "Skeleton.tsx",
+  "lines": 162,
+  "exports": [
+   "Skeleton",
+   "ListSkeleton",
+   "SkeletonCard",
+   "ActionCardSkeleton",
+   "ProfileSkeleton",
+   "PlanSkeleton"
+  ],
+  "note": ""
+ },
+ {
+  "file": "SmsPrePermission.tsx",
+  "lines": 83,
+  "exports": [
+   "SmsPrePermission"
+  ],
+  "note": "Shown before Android's own SMS dialog, so the person knows what is about to be asked"
+ },
+ {
+  "file": "SourcePicker.tsx",
+  "lines": 204,
+  "exports": [
+   "sourceLabel",
+   "sourceBody",
+   "SourcePicker"
+  ],
+  "note": "Where a manual entry was paid from / received into: one of the user's detected"
+ },
+ {
+  "file": "StatusChip.tsx",
+  "lines": 61,
+  "exports": [
+   "StatusChip",
+   "ReadOnlyChip"
+  ],
+  "note": ""
+ },
+ {
+  "file": "StoryViewer.tsx",
+  "lines": 158,
+  "exports": [
+   "StoryViewer"
+  ],
+  "note": "Round 13 Part C (I5): a recap as a full-screen story. One progress segment per slide; tap the right side for"
+ },
+ {
+  "file": "SubsShelf.tsx",
+  "lines": 62,
+  "exports": [
+   "SubsShelf"
+  ],
+  "note": "Round 11 Part F, piece 4: the subscriptions shelf. A row of logo tiles, each with its next"
+ },
+ {
+  "file": "SwipeCard.tsx",
+  "lines": 117,
+  "exports": [
+   "SwipeCard"
+  ],
+  "note": "Round 11 Part D: the Quick look card that can be swiped. Right commits, left asks for"
+ },
+ {
+  "file": "text.tsx",
+  "lines": 57,
+  "exports": [
+   "Text",
+   "TextInput"
+  ],
+  "note": "Round 10 C2: tabular figures everywhere, so amounts line up in columns. The bundled"
+ },
+ {
+  "file": "TextureBackdrop.tsx",
+  "lines": 36,
+  "exports": [
+   "TextureBackdrop"
+  ],
+  "note": ""
+ },
+ {
+  "file": "ThemeReveal.tsx",
+  "lines": 104,
+  "exports": [
+   "useThemeReveal"
+  ],
+  "note": "Round 11 Part H (P10): tap a theme and the new look grows out of the tap point as a circle."
+ },
+ {
+  "file": "Toast.tsx",
+  "lines": 116,
+  "exports": [
+   "toast",
+   "ToastHost"
+  ],
+  "note": ""
+ },
+ {
+  "file": "TopPeopleCard.tsx",
+  "lines": 109,
+  "exports": [
+   "TopPeopleCard"
+  ],
+  "note": "Insights card: who you send money to most. It also asks, once, whether the people"
+ },
+ {
+  "file": "TourOverlay.tsx",
+  "lines": 171,
+  "exports": [
+   "TourOverlay"
+  ],
+  "note": "C1 (round9 Part C): coach marks on the real UI, not a slideshow. Five stops:"
+ },
+ {
+  "file": "TransferConfirmCard.tsx",
+  "lines": 184,
+  "exports": [
+   "invalidatePendingTransfers",
+   "TransferConfirmCard"
+  ],
+  "note": "Session cache for the pending-transfer scan. The backend endpoint runs an"
+ },
+ {
+  "file": "TrialChip.tsx",
+  "lines": 53,
+  "exports": [
+   "TrialChip"
+  ],
+  "note": "\"Plus trial: 9 days left\" on Home, linking to Plans. Once the trial ends it says so"
+ },
+ {
+  "file": "TxnProvenance.tsx",
+  "lines": 309,
+  "exports": [
+   "TxnProvenance"
+  ],
+  "note": "Transaction detail: where this came from, and what the app decided for you"
+ },
+ {
+  "file": "TxnRow.tsx",
+  "lines": 116,
+  "exports": [
+   "ROW_HEIGHT",
+   "TxnRow"
+  ],
+  "note": "The shared transaction list row (design system component 5): 64 tall, a 40 circle in"
+ },
+ {
+  "file": "ui.tsx",
+  "lines": 269,
+  "exports": [
+   "Screen",
+   "Button",
+   "Field",
+   "AmountField",
+   "FAB",
+   "ErrorBanner"
+  ],
+  "note": "Resolve the active palette + themed styles for this render. Styles are"
+ },
+ {
+  "file": "UndoBar.tsx",
+  "lines": 43,
+  "exports": [
+   "UndoBar"
+  ],
+  "note": "The snackbar for undoable deletes and dismissals, above the tab bar. Mounted once"
+ },
+ {
+  "file": "VideoTip.tsx",
+  "lines": 66,
+  "exports": [
+   "VideoTip"
+  ],
+  "note": "C5: a 15-30s how-to clip, inline and skippable. No assets exist yet (the owner"
+ },
+ {
+  "file": "WeekOneCard.tsx",
+  "lines": 140,
+  "exports": [
+   "useWeekOne",
+   "WeekOneCard"
+  ],
+  "note": "Round 13 Part E (J15): \"Getting started\", the first seven days only. It is the one first-run card"
+ },
+ {
+  "file": "YouAvatar.tsx",
+  "lines": 42,
+  "exports": [
+   "YouAvatar"
+  ],
+  "note": "Round 12 Part D: You is no longer a tab. This avatar sits top-left of every tab and opens it"
+ }
+]

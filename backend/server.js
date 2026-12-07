@@ -46,6 +46,7 @@ const { extractStatement: llmExtractStatement } = require('./lib/llmStatement');
 const { extractCounterparty, contactKey, familySignal, isSelf } = require('./lib/counterparty');
 const { inferHolderName, paysHolder } = require('./lib/personName');
 const { yearWrapped } = require('./lib/yearWrapped');
+const { markOwnMoves } = require('./lib/anonLedger');
 const { displayName: personDisplayName, isPersonContact } = require('./lib/peopleFilter');
 const { normalizeAmount } = require('./lib/amount');
 const { MONTH_MAP, fixYear, isSaneDate, normalizeAnyDate } = require('./lib/dates');
@@ -5661,6 +5662,11 @@ app.post('/api/wrapped/anon/:key/statement', wrappedAnonLimiter, uploadSingle, a
         description, account: String(req.body.account || '').slice(0, 40),
       };
     })];
+    // A visitor has no account behind them, so both legs of one movement and money they sent
+    // themselves would read as real money. Mark them before anything counts them.
+    const cleaned = markOwnMoves(session.rows, {});
+    session.rows = cleaned.rows;
+    console.log(`[wrapped-anon] own moves: ${cleaned.paired} paired legs, ${cleaned.selfMoves} to or from the holder`);
     session.counts.statements += 1;
     session.counts.rows = session.rows.length;
     await session.save();
@@ -5678,6 +5684,13 @@ app.post('/api/wrapped/anon/:key/answers', wrappedAnonLimiter, async (req, res) 
   if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
   const answers = req.body && typeof req.body.answers === 'object' ? req.body.answers : {};
   session.answers = { ...session.answers, ...answers };
+  // The name on the account is the one answer that changes the figures: without it, money the
+  // person sent themselves reads as income. With it, those rows become own moves and stop counting.
+  if (typeof answers.holder === 'string' && answers.holder.trim().length >= 3) {
+    const cleaned = markOwnMoves(session.rows, { holder: answers.holder.trim() });
+    session.rows = cleaned.rows;
+    console.log(`[wrapped-anon] holder given: ${cleaned.selfMoves} rows were money to or from themselves`);
+  }
   if (typeof req.body.roast === 'boolean') session.roast = req.body.roast;
   await session.save();
   res.json({ ok: true });

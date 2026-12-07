@@ -1251,6 +1251,27 @@ const reconLogSchema = new mongoose.Schema({
 });
 const ReconLog = mongoose.model('ReconLog', reconLogSchema);
 
+// Money Wrapped for someone who has not signed up (Round 17 Part D). Everything about this record is
+// temporary on purpose: `createdAt` carries a 24 hour expiry, so MongoDB itself removes the whole
+// document, statements and all, whether or not any job of ours runs. The person can also delete it
+// at once from any screen. Nothing here is ever used for marketing, and the logs record counts only.
+const wrappedSessionSchema = new mongoose.Schema({
+  key:       { type: String, required: true, unique: true, index: true },  // 32 random hex, the only way in
+  createdAt: { type: Date, default: Date.now, expires: 24 * 3600 },
+  consent:   {
+    age18:      { type: Boolean, default: false },
+    processing: { type: Boolean, default: false },
+    at:         { type: Date },
+  },
+  roast:   { type: Boolean, default: false },
+  year:    { type: Number, required: true },
+  rows:    { type: Array, default: [] },        // parsed transactions, never written to a user account
+  answers: { type: Object, default: {} },       // the few questions, all skippable
+  counts:  { statements: { type: Number, default: 0 }, rows: { type: Number, default: 0 } },
+});
+const WrappedSession = mongoose.model('WrappedSession', wrappedSessionSchema);
+
+
 // Only real merchant/spend categories feed the SHARED pool. Person-to-person
 // categories (Transfer, Savings, Family & Friends), income, and the catch-alls are
 // excluded - a transfer key can be someone's name, which must never be shared. A
@@ -5562,6 +5583,111 @@ const calendarItemOut = (i) => ({ id: i.id, type: i.type, kind: i.kind, periodKe
 // this reads rows and returns numbers. The client decides percentages or amounts, and gentle or
 // roast wording, from the two lines each card already carries.
 // --------------------------
+// --------------------------
+// The no sign-in Wrapped (Round 17 Part D). A visitor consents, adds statements, answers a few
+// questions and gets the same cards a signed-in person gets, because the same rules module computes
+// them. The session is a random key, it holds nothing that identifies anybody, and it deletes itself
+// within 24 hours. Signing up is offered at the end and is never required to see the Wrapped.
+// --------------------------
+const wrappedAnonLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false });
+const anonKey = () => crypto.randomBytes(16).toString('hex');
+const findAnon = async (req) => {
+  const key = String(req.params.key || '').trim();
+  if (!/^[0-9a-f]{32}$/.test(key)) return null;
+  return WrappedSession.findOne({ key });
+};
+
+app.post('/api/wrapped/anon', wrappedAnonLimiter, async (req, res) => {
+  try {
+    const age18 = req.body.age18 === true;
+    const processing = req.body.consent === true;
+    // Both ticks are the lawful basis for touching a statement at all, so neither is assumed.
+    if (!age18 || !processing) return res.status(400).json({ message: 'Both boxes have to be ticked before we can read a statement.' });
+    const year = Number(req.body.year) || birthday.lagosParts(new Date()).year;
+    const session = await WrappedSession.create({
+      key: anonKey(), year, roast: req.body.roast === true,
+      consent: { age18: true, processing: true, at: new Date() },
+    });
+    console.log('[wrapped-anon] session created');
+    res.json({ key: session.key, year, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
+  } catch (e) {
+    console.error('wrapped-anon create', e.message);
+    res.status(500).json({ message: 'Could not start your Wrapped. Try again in a moment.' });
+  }
+});
+
+// A statement, as a file or as pasted text. The same parser the app uses, so the rows are as good as
+// an import, and the file itself is deleted from disk as soon as it is read.
+app.post('/api/wrapped/anon/:key/statement', wrappedAnonLimiter, uploadSingle, async (req, res) => {
+  const session = await findAnon(req);
+  if (!session) { if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); return res.status(404).json({ message: 'That Wrapped has expired. Start again.' }); }
+  try {
+    let rows = [];
+    if (req.file) {
+      const ext = (req.file.originalname.split('.').pop() || '').toLowerCase();
+      const pdfPassword = (req.body.pdfPassword || '').trim();
+      try {
+        if (ext === 'csv' || req.file.mimetype === 'text/csv') rows = await parseCSV(req.file.path);
+        else if (ext === 'xlsx' || ext === 'xls') rows = parseExcel(req.file.path);
+        else if (ext === 'pdf') rows = await parsePDF(req.file.path, pdfPassword);
+        else return res.status(400).json({ message: 'Upload a CSV, Excel or PDF statement, or paste the text.' });
+      } catch (err) {
+        if (isPdfPasswordError(err)) return res.status(401).json({ passwordRequired: !pdfPassword, wrongPassword: !!pdfPassword, message: pdfPassword ? 'That password did not open the file.' : 'This PDF is locked. Enter its password.' });
+        return res.status(422).json({ message: 'We could not read that statement. A digital PDF or CSV from your bank app works best.' });
+      } finally {
+        if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      }
+    } else if (typeof req.body.text === 'string' && req.body.text.trim()) {
+      // Pasted text goes through the same deterministic parser the PDF path uses once the text is
+      // out of the file, so a paste is read exactly as an upload of the same statement would be.
+      const text = req.body.text.slice(0, 500000);
+      rows = parseStatementByBalance(text);
+      if (!rows.length) rows = await llmParseStatement(text).catch(() => []);
+    } else {
+      return res.status(400).json({ message: 'Add a statement file or paste the text.' });
+    }
+    const kept = (rows || []).filter((t) => t && t.date && t.amount);
+    session.rows = [...session.rows, ...kept.map((t) => ({
+      date: t.date, amount: t.amount, type: t.type || (Number(t.amount) < 0 ? 'expense' : 'income'),
+      category: t.category || 'Other', description: String(t.description || '').slice(0, 160),
+      account: String(req.body.account || '').slice(0, 40),
+    }))];
+    session.counts.statements += 1;
+    session.counts.rows = session.rows.length;
+    await session.save();
+    console.log(`[wrapped-anon] statement read: ${kept.length} rows, ${session.counts.statements} so far`);
+    res.json({ added: kept.length, rows: session.counts.rows, statements: session.counts.statements });
+  } catch (e) {
+    console.error('wrapped-anon statement', e.message);
+    res.status(500).json({ message: 'Could not read that statement. Try another one.' });
+  }
+});
+
+// The few questions, every one skippable, so an empty answer is a valid answer.
+app.post('/api/wrapped/anon/:key/answers', wrappedAnonLimiter, async (req, res) => {
+  const session = await findAnon(req);
+  if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
+  const answers = req.body && typeof req.body.answers === 'object' ? req.body.answers : {};
+  session.answers = { ...session.answers, ...answers };
+  if (typeof req.body.roast === 'boolean') session.roast = req.body.roast;
+  await session.save();
+  res.json({ ok: true });
+});
+
+app.get('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
+  const session = await findAnon(req);
+  if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
+  const out = yearWrapped(session.rows, { year: session.year });
+  res.json({ ...out, roast: session.roast, counts: { ...out.counts, statements: session.counts.statements }, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
+});
+
+// "Delete my data now", which every screen of the flow carries.
+app.delete('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
+  const session = await findAnon(req);
+  if (session) { await session.deleteOne(); console.log('[wrapped-anon] session deleted by the visitor'); }
+  res.json({ deleted: true });
+});
+
 app.get('/api/wrapped', auth, async (req, res) => {
   try {
     const lagos = birthday.lagosParts(new Date());

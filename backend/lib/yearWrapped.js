@@ -14,6 +14,13 @@
 // loans in and repayments out, reversals, and anything that failed. Those are separate types in this
 // codebase precisely so every total here stays honest.
 
+const { merchantGroupKey, merchantGroupLabel } = require('./merchantKey');
+
+// A narration is not a name. "Transfer to PEROFAK EYE CLINIC LTD | Zenith Bank | 1225485205" carries
+// a bank and an account number, and neither belongs on a card, least of all a shared one. Anything
+// that reaches a card goes through this first.
+const { cardName, GENERIC_NAME: GENERIC } = require('./cardName');
+
 const LAGOS = 3600000; // WAT is UTC+1, no DST
 const day = (t) => new Date(new Date(t).getTime() + LAGOS).toISOString().slice(0, 10);
 const month = (t) => day(t).slice(0, 7);
@@ -158,7 +165,7 @@ function yearWrapped(txns = [], opts = {}) {
     add({
       id: 'impulse', kind: 'purchase',
       data: {
-        amount: round(amt(impulse)), description: impulse.description || '', category: impulse.category || '',
+        amount: round(amt(impulse)), description: cardName(impulse.description), category: impulse.category || '',
         date: day(impulse.date), weekday: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dow(impulse.date)],
       },
       lines: { gentle: 'Your biggest single purchase.', roast: 'The impulse award.' },
@@ -167,7 +174,7 @@ function yearWrapped(txns = [], opts = {}) {
 
   // 4. How long a payday lasted, and how hard the first five days after it hit.
   const pays = paydays(income);
-  const lasted = daysItLasted(pays, spend);
+  const lasted = pays.length >= 2 ? daysItLasted(pays, spend) : null;
   if (lasted !== null) {
     add({
       id: 'money-lasted', kind: 'payday',
@@ -178,7 +185,7 @@ function yearWrapped(txns = [], opts = {}) {
       },
     });
   }
-  const lift = paydayLift(pays, spend, dailyAverage);
+  const lift = pays.length >= 2 ? paydayLift(pays, spend, dailyAverage) : null;
   if (lift !== null && lift >= 10) {
     add({
       id: 'payday-lift', kind: 'flag',
@@ -238,7 +245,10 @@ function yearWrapped(txns = [], opts = {}) {
   }
 
   // 8. The merchant visited most, counted by how often rather than how much.
-  const merchants = byKey(spend, (t) => (t.description || '').trim().slice(0, 40)).sort((a, b) => b[1].count - a[1].count);
+  const merchants = byKey(spend, (t) => {
+    const name = merchantGroupLabel ? (merchantGroupLabel(merchantGroupKey(t.description || '')) || cardName(t.description)) : cardName(t.description);
+    return name && !GENERIC.test(name) && name.length >= 3 ? name.slice(0, 40) : '';
+  }).sort((a, b) => b[1].count - a[1].count);
   if (merchants.length && merchants[0][1].count >= 5) {
     const [name, v] = merchants[0];
     add({

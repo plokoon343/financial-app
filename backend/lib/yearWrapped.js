@@ -193,7 +193,7 @@ function yearWrapped(txns = [], opts = {}) {
   const weekdayRows = spend.filter((t) => dow(t.date) !== 0 && dow(t.date) !== 6);
   const weDays = new Set(weekendRows.map((t) => day(t.date))).size;
   const wdDays = new Set(weekdayRows.map((t) => day(t.date))).size;
-  if (weDays >= 4 && wdDays >= 8) {
+  if (weDays >= 4 && wdDays >= 8 && sum(weekendRows) / weDays > sum(weekdayRows) / wdDays * 1.1) {
     const perWe = sum(weekendRows) / weDays, perWd = sum(weekdayRows) / wdDays;
     add({
       id: 'weekend-spikes', kind: 'rhythm',
@@ -223,7 +223,9 @@ function yearWrapped(txns = [], opts = {}) {
 
   // 7. The person money went to most. The name never leaves the screen: the share version says
   //    "your number one person" (Round 17 card review).
-  const people = byKey(inYear.filter((t) => t.type === 'expense' && t.category === 'Sent to people'), (t) => t.counterparty || t.description || '');
+  // Only rows that carry a real counterparty count. Falling back to the narration gives cards that
+  // say "Transfer" is your number one person, which is worse than no card at all.
+  const people = byKey(inYear.filter((t) => t.type === 'expense' && t.category === 'Sent to people' && t.counterparty), (t) => t.counterparty);
   if (people.length) {
     const [who, v] = people[0];
     add({

@@ -55,6 +55,10 @@ check('next year is built from three cuts', next && next.data.cuts.length === 3)
 check('next year never rounds up', next && next.data.cuts.every((c) => Number.isInteger(c.saves)));
 check('next year states its basis', next && /own records/.test(next.data.basis));
 
+// A row with no counterparty never names a person.
+const noName = yearWrapped(txns.map((t) => ({ ...t, counterparty: undefined })), { year: 2026 });
+check('no counterparty means no person card', !noName.cards.find((c) => c.id === 'number-one-person'));
+
 check('every card carries a gentle line', w.cards.every((c) => c.lines && c.lines.gentle));
 check('no card line uses an em dash', !/—/.test(JSON.stringify(w.cards)));
 

@@ -45,6 +45,7 @@ const { parseOpayStatement } = require('./lib/opayStatement');
 const { extractStatement: llmExtractStatement } = require('./lib/llmStatement');
 const { extractCounterparty, contactKey, familySignal, isSelf } = require('./lib/counterparty');
 const { inferHolderName, paysHolder } = require('./lib/personName');
+const { yearWrapped } = require('./lib/yearWrapped');
 const { displayName: personDisplayName, isPersonContact } = require('./lib/peopleFilter');
 const { normalizeAmount } = require('./lib/amount');
 const { MONTH_MAP, fixYear, isSaneDate, normalizeAnyDate } = require('./lib/dates');
@@ -5554,6 +5555,35 @@ async function calendarContext(u, now) {
   return { now, txns, bills, subs, user: { monthlyIncome: u.monthlyIncome || 0, incomeProfile: u.incomeProfile || '' } };
 }
 const calendarItemOut = (i) => ({ id: i.id, type: i.type, kind: i.kind, periodKey: i.periodKey, title: i.title, text: i.body, body: i.body, route: i.route, tone: i.tone, nextStep: i.nextStep, data: i.data });
+// --------------------------
+// Money Wrapped (Round 17 Part E): a signed-in person's year, computed from their own rows.
+// Every figure comes from lib/yearWrapped, the same module the website flow uses, so the app and the
+// site can never describe the same year differently. Nothing is stored and nothing is sent anywhere:
+// this reads rows and returns numbers. The client decides percentages or amounts, and gentle or
+// roast wording, from the two lines each card already carries.
+// --------------------------
+app.get('/api/wrapped', auth, async (req, res) => {
+  try {
+    const lagos = birthday.lagosParts(new Date());
+    const year = Number(req.query.year) || lagos.year;
+    if (!(year >= 2015 && year <= lagos.year)) return res.status(400).json({ message: 'That year is not one we can wrap.' });
+    // A Lagos year, so a transaction at half past midnight on 1 January falls in the right one.
+    const from = new Date(Date.UTC(year, 0, 1) - 3600000);
+    const to = new Date(Date.UTC(year + 1, 0, 1) - 3600000);
+    const rows = await Transaction.find({ userId: req.user._id, date: { $gte: from, $lt: to } })
+      .select('amount type category description date').lean();
+    // The person card needs who money went to. The row does not carry it, so it is derived the same
+    // way the People ledger derives it, and only for rows that are money sent to a person.
+    const enriched = rows.map((t) => (t.category === 'Sent to people'
+      ? { ...t, counterparty: extractCounterparty(t.description) || t.description }
+      : t));
+    res.json(yearWrapped(enriched, { year }));
+  } catch (e) {
+    console.error('wrapped', e);
+    res.status(500).json({ message: 'Could not build your Wrapped. Try again in a moment.' });
+  }
+});
+
 app.get('/api/insights/calendar', auth, async (req, res) => {
   try {
     const now = new Date();

@@ -5678,7 +5678,17 @@ app.get('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
   const session = await findAnon(req);
   if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
   const out = yearWrapped(session.rows, { year: session.year });
-  res.json({ ...out, roast: session.roast, counts: { ...out.counts, statements: session.counts.statements }, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
+  // The next-year figure is the one thing held back for signing up. It is computed from this
+  // person's own statements either way, so the teaser promises nothing that is not already true;
+  // it simply does not travel to a page that has no account behind it.
+  const cards = out.cards.map((c) => (c.id === 'next-year'
+    ? {
+      id: 'next-year-teaser', kind: 'teaser',
+      data: { categories: (c.data.cuts || []).map((x) => x.category), teaser: `We worked out what a tenth off ${(c.data.cuts || []).length} of your categories would save you next year. Save your Wrapped to see the number.` },
+      lines: c.lines,
+    }
+    : c));
+  res.json({ ...out, cards, roast: session.roast, counts: { ...out.counts, statements: session.counts.statements }, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
 });
 
 // "Delete my data now", which every screen of the flow carries.

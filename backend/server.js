@@ -46,6 +46,7 @@ const { extractStatement: llmExtractStatement } = require('./lib/llmStatement');
 const { extractCounterparty, contactKey, familySignal, isSelf } = require('./lib/counterparty');
 const { inferHolderName, paysHolder } = require('./lib/personName');
 const { yearWrapped } = require('./lib/yearWrapped');
+const { dayString } = require('./lib/dayString');
 const { markOwnMoves } = require('./lib/anonLedger');
 const { displayName: personDisplayName, isPersonContact } = require('./lib/peopleFilter');
 const { normalizeAmount } = require('./lib/amount');
@@ -11832,7 +11833,9 @@ app.get('/api/cashflow/forecast', auth, async (req, res) => {
     };
 
     let balance = start;
-    const series = [{ date: today.toISOString().slice(0, 10), balance: Math.round(balance) }];
+    // dayString, not toISOString: `today` is a local midnight, and in Lagos that is still yesterday
+    // in UTC, which is how the forecast came to name a shortfall date a day before it happens.
+    const series = [{ date: dayString(today), balance: Math.round(balance) }];
     let lowest = { date: series[0].date, balance: Math.round(balance) };
     let shortfallDate = null, totalIn = 0, totalOut = 0, nextIncomeIdx = days + 1;
 
@@ -11844,7 +11847,7 @@ app.get('/api/cashflow/forecast', auth, async (req, res) => {
       if (inflow && i < nextIncomeIdx) nextIncomeIdx = i;
       balance += inflow - outflow;
       totalIn += inflow; totalOut += outflow;
-      const iso = d.toISOString().slice(0, 10);
+      const iso = dayString(d);
       series.push({ date: iso, balance: Math.round(balance) });
       if (balance < lowest.balance) lowest = { date: iso, balance: Math.round(balance) };
       if (shortfallDate === null && balance < 0) shortfallDate = iso;
@@ -12110,7 +12113,7 @@ const buildFinancialContext = async (user, { free = false, refs = null } = {}) =
 
   const lines = [];
   lines.push(`User: ${free ? 'there' : (user.name?.split(' ')[0] || 'there')}`);
-  lines.push(`Currency: NGN (Nigerian Naira). Today: ${today.toISOString().slice(0, 10)}.`);
+  lines.push(`Currency: NGN (Nigerian Naira). Today: ${dayString(today)}.`);
   if (user.monthlyIncome) lines.push(`Stated monthly income: ${naira(user.monthlyIncome)}`);
   if (user.primaryGoal) lines.push(`Primary goal: ${user.primaryGoal}`);
   lines.push('');
@@ -12809,7 +12812,7 @@ app.get('/api/reminders', auth, async (req, res) => {
       if (r.severity === 'low') continue;
       const period = r.id === 'statement' ? monthKey(today)
         : r.id === 'log-txns' ? `w${Math.floor(today.getTime() / 604800000)}`
-        : today.toISOString().slice(0, 10);
+        : dayString(today);
       const dedupeKey = `reminder:${r.id}:${period}`;
       // Tapping the bell item should go to the reminder's real destination, not the
       // dedup string. Match legacy rows (link === dedupeKey) too so we don't double-post.
@@ -13419,14 +13422,14 @@ app.get('/api/reports/income-summary', auth, async (req, res) => {
 // day set, so client and server agree.
 function streakWithFreeze(days, today = new Date()) {
   const set = new Set(days);
-  const todayKey = today.toISOString().slice(0, 10);
+  const todayKey = dayString(today);
   const usedMonths = new Set();
   const confirmed = [];   // freezes that actually bridged to an earlier check-in
   let pending = [];       // freezes not yet known to bridge anything
   let streak = 0;
   const d = new Date(today);
   for (let i = 0; i < 800; i++) {
-    const key = d.toISOString().slice(0, 10);
+    const key = dayString(d);
     if (set.has(key)) {
       streak += 1;
       if (pending.length) { confirmed.push(...pending); pending = []; } // the gap(s) bridged to here
@@ -13446,7 +13449,7 @@ app.post('/api/checkin', auth, async (req, res) => {
     const user = await User.findById(req.user._id).select('checkinDays');
     if (!user) return res.status(404).json({ message: 'Not found' });
     const set = new Set(user.checkinDays || []);
-    set.add(new Date().toISOString().slice(0, 10));
+    set.add(dayString(new Date()));
     if (Array.isArray(req.body?.days)) {
       for (const d of req.body.days) if (/^\d{4}-\d{2}-\d{2}$/.test(d)) set.add(d);
     }

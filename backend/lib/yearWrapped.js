@@ -287,6 +287,72 @@ function yearWrapped(txns = [], opts = {}) {
     });
   }
 
+  // 11. A card for each category the person actually spends in, which is what the owner's category
+  //     designs ask for: the share of spending on one variant, the year total and a monthly average
+  //     on the other. A category with too little behind it is left out rather than padded.
+  const CATEGORY_MIN_SHARE = 3;      // percent of everything spent
+  const CATEGORY_MIN_ROWS = 3;
+  for (const [name, v] of cats.slice(0, 8)) {
+    const share = pct(v.total, spentTotal);
+    if (v.count < CATEGORY_MIN_ROWS || !share || share < CATEGORY_MIN_SHARE) continue;
+    add({
+      id: `category-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, kind: 'category-card',
+      data: {
+        category: name, share, total: round(v.total), count: v.count,
+        perMonth: monthsSeen ? round(v.total / monthsSeen) : null,
+      },
+      lines: {
+        gentle: `${name} took ${share}% of what you spent.`,
+        roast: `${name}. ${share}% of your year, gone.`,
+      },
+    });
+  }
+
+  // 12. The green flag: the category the person held steadiest, measured as the longest run of
+  //     months at or below that category's own median month. Their own record, not a target
+  //     somebody set for them, because a visitor has no budgets for us to judge them against.
+  let steady = null;
+  for (const [name] of cats.slice(0, 6)) {
+    const perMonth = byMonth(spend.filter((t) => t.category === name));
+    if (perMonth.size < 3) continue;
+    const keys = [...perMonth.keys()].sort();
+    const values = [...perMonth.values()].sort((a, b) => a - b);
+    const median = values[Math.floor(values.length / 2)];
+    let run = 0, best = 0;
+    for (const k of keys) { if (perMonth.get(k) <= median) { run += 1; best = Math.max(best, run); } else run = 0; }
+    if (best >= 3 && (!steady || best > steady.months)) steady = { category: name, months: best };
+  }
+  if (steady) {
+    add({
+      id: 'consistency', kind: 'flag',
+      data: { category: steady.category, months: steady.months },
+      lines: {
+        gentle: `You held ${steady.category} steady ${steady.months} months in a row.`,
+        roast: `${steady.months} steady months on ${steady.category}. We love character development.`,
+      },
+    });
+  }
+
+  // 13. The year on one card, built from the cards that were actually earned. A line it has no card
+  //     for is left out, so the summary can never say something the story did not.
+  const pick = (id) => cards.find((c) => c.id === id);
+  const summary = {
+    topCategory: pick('top-category') ? pick('top-category').data.category : null,
+    biggestOpp: pick('biggest-opp') ? round(pick('biggest-opp').data.total) : null,
+    saved: pick('total-saved') ? pick('total-saved').data.total : null,
+    rideOrDie: pick('ride-or-die') ? pick('ride-or-die').data.name : null,
+    redFlag: pick('payday-lift') ? `Payday confidence, up ${pick('payday-lift').data.percent}%` : null,
+    greenFlag: steady ? `${steady.months} steady months on ${steady.category}` : null,
+    wildestMonth: pick('wildest-month') ? pick('wildest-month').data.month : null,
+  };
+  if (Object.values(summary).filter(Boolean).length >= 3) {
+    add({
+      id: 'summary', kind: 'summary', data: summary,
+      lines: { gentle: 'Your year on one card.', roast: 'Your year, in one card. No hiding.' },
+    });
+  }
+
+
   return {
     year,
     cards,

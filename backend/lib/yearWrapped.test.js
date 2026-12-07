@@ -59,6 +59,21 @@ check('next year states its basis', next && /own records/.test(next.data.basis))
 const noName = yearWrapped(txns.map((t) => ({ ...t, counterparty: undefined })), { year: 2026 });
 check('no counterparty means no person card', !noName.cards.find((c) => c.id === 'number-one-person'));
 
+// The category set the owner designed: a card per category, with the share and the monthly average.
+const food = card('category-food');
+check('a category gets its own card', !!food);
+check('the category card carries its share of spending', food && food.data.share > 0 && food.data.share <= 100);
+check('the category card carries a monthly average', food && food.data.perMonth > 0);
+check('a category with too little behind it gets no card', !w.cards.find((c) => c.id === 'category-sent-to-people'));
+
+// The green flag and the one-card summary.
+const steady = card('consistency');
+check('the steady category is a real one', !steady || typeof steady.data.category === 'string');
+const sum = card('summary');
+check('the summary exists once there is enough to summarise', !!sum);
+check('the summary only repeats what the story earned', sum && (sum.data.saved === null || sum.data.saved === card('total-saved').data.total));
+check('the summary never invents a red flag', sum && (sum.data.redFlag === null || /%/.test(sum.data.redFlag)));
+
 check('every card carries a gentle line', w.cards.every((c) => c.lines && c.lines.gentle));
 check('no card line uses an em dash', !/—/.test(JSON.stringify(w.cards)));
 

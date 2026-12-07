@@ -5699,6 +5699,15 @@ app.post('/api/wrapped/anon/:key/answers', wrappedAnonLimiter, async (req, res) 
 app.get('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
   const session = await findAnon(req);
   if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
+  // When most of what came into an account was moved in from another account of the same person,
+  // one statement cannot tell them their year: their salary is in the other account. Say so, with
+  // the figures that make it true, rather than letting them read a wallet's year as their own.
+  const ownIn = session.rows.filter((r) => r.type === 'internal_transfer' && Number(r.amount) > 0)
+    .reduce((s, r) => s + Math.abs(Number(r.amount) || 0), 0);
+  const realIn = session.rows.filter((r) => r.type === 'income').reduce((s, r) => s + Math.abs(Number(r.amount) || 0), 0);
+  const addMore = ownIn > realIn && ownIn > 0
+    ? 'Most of the money coming into this account was moved in from another account of yours, so your income is in that one. Add its statement for your real year.'
+    : null;
   const out = yearWrapped(session.rows, { year: session.year });
   // The next-year figure is the one thing held back for signing up. It is computed from this
   // person's own statements either way, so the teaser promises nothing that is not already true;
@@ -5710,7 +5719,7 @@ app.get('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
       lines: c.lines,
     }
     : c));
-  res.json({ ...out, cards, roast: session.roast, counts: { ...out.counts, statements: session.counts.statements }, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
+  res.json({ ...out, cards, roast: session.roast, addMore, counts: { ...out.counts, statements: session.counts.statements, ownIn: Math.round(ownIn) }, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
 });
 
 // "Delete my data now", which every screen of the flow carries.

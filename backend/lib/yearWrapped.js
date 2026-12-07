@@ -35,6 +35,13 @@ const round = (n) => Math.round(n);
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : null);
 
 const isSpend = (t) => t.type === 'expense' && !NOT_SPENDING.has(t.category);
+
+// What a card is allowed to say once it leaves the phone. The owner's card review asked for four
+// things and they are all enforced here rather than in each client: the brand is spelled one way,
+// a shared card never carries a person's name, it never carries a naira figure (percentages travel,
+// amounts do not), and the eyebrow is written out properly.
+const BRAND = 'AUTOMONIE';
+const shareOf = (eyebrow, big, sub) => ({ brand: BRAND, eyebrow, big, sub });
 const isIncome = (t) => t.type === 'income';
 
 // A person's name is never put on a shared card (Round 17 card review). The screen may show a first
@@ -143,6 +150,7 @@ function yearWrapped(txns = [], opts = {}) {
   if (cats.length) {
     const [name, { total }] = cats[0];
     add({
+      share: shareOf('TOP SPEND CATEGORY', name, `${pct(total, spentTotal)}% of what I spent this year.`),
       id: 'top-category', kind: 'category',
       data: { category: name, total: round(total), share: pct(total, spentTotal) },
       lines: { gentle: `${name} took the biggest share of your year.`, roast: `${name}. You should start a restaurant.` },
@@ -163,6 +171,7 @@ function yearWrapped(txns = [], opts = {}) {
   const impulse = spend.reduce((m, t) => (!m || amt(t) > amt(m) ? t : m), null);
   if (impulse) {
     add({
+      share: shareOf('THE IMPULSE AWARD', 'My biggest single buy', `One ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][dow(impulse.date)]} decision.`),
       id: 'impulse', kind: 'purchase',
       data: {
         amount: round(amt(impulse)), description: cardName(impulse.description), category: impulse.category || '',
@@ -177,6 +186,7 @@ function yearWrapped(txns = [], opts = {}) {
   const lasted = pays.length >= 2 ? daysItLasted(pays, spend) : null;
   if (lasted !== null) {
     add({
+      share: shareOf('PAYDAY VS BROKE DAY', `${lasted} days`, 'That is how long payday lasted.'),
       id: 'money-lasted', kind: 'payday',
       data: { days: lasted, paydays: pays.length },
       lines: {
@@ -224,6 +234,7 @@ function yearWrapped(txns = [], opts = {}) {
       lines: { gentle: `${MONTHS[+topKey.slice(5) - 1]} was your biggest month.`, roast: `${MONTHS[+topKey.slice(5) - 1]} was a movie.` },
     });
     add({
+      share: shareOf('MOST DISCIPLINED', MONTHS[+lowKey.slice(5) - 1], 'My steadiest month.'),
       id: 'most-disciplined', kind: 'month',
       data: { month: MONTHS[+lowKey.slice(5) - 1], total: round(months.get(lowKey)) },
       lines: { gentle: `${MONTHS[+lowKey.slice(5) - 1]} was your steadiest month.`, roast: 'See? You can. You just chose chaos the other months.' },
@@ -238,6 +249,7 @@ function yearWrapped(txns = [], opts = {}) {
   if (people.length) {
     const [who, v] = people[0];
     add({
+      share: shareOf('MOST FREQUENT TRANSFER', 'Your number one person', 'They know themselves.'),
       id: 'number-one-person', kind: 'person',
       data: { name: firstName(who), shareLabel: 'Your number one person', total: round(v.total), count: v.count },
       lines: { gentle: `You sent the most to ${firstName(who)}.`, roast: 'The love is real. Send them a thank you card.' },
@@ -252,6 +264,7 @@ function yearWrapped(txns = [], opts = {}) {
   if (merchants.length && merchants[0][1].count >= 5) {
     const [name, v] = merchants[0];
     add({
+      share: shareOf('RIDE OR DIE', name, `${v.count} times this year.`),
       id: 'ride-or-die', kind: 'merchant',
       data: { name, visits: v.count, total: round(v.total) },
       lines: { gentle: `${v.count} visits. Your most regular spend.`, roast: 'Loyalty like this is rare.' },
@@ -296,6 +309,7 @@ function yearWrapped(txns = [], opts = {}) {
     const share = pct(v.total, spentTotal);
     if (v.count < CATEGORY_MIN_ROWS || !share || share < CATEGORY_MIN_SHARE) continue;
     add({
+      share: shareOf(name.toUpperCase(), `${share}% of my spending`, `My ${name.toLowerCase()} year.`),
       id: `category-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, kind: 'category-card',
       data: {
         category: name, share, total: round(v.total), count: v.count,
@@ -324,6 +338,7 @@ function yearWrapped(txns = [], opts = {}) {
   }
   if (steady) {
     add({
+      share: shareOf('GREEN FLAG', steady.category, `${steady.months} steady months in a row.`),
       id: 'consistency', kind: 'flag',
       data: { category: steady.category, months: steady.months },
       lines: {

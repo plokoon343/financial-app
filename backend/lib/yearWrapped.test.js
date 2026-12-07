@@ -85,5 +85,16 @@ check('a thin year gives no month cards', !thin.cards.find((c) => c.id === 'wild
 // Another year's rows never leak in.
 check('rows outside the year are ignored', yearWrapped(txns, { year: 2025 }).counts.transactions === 0);
 
+// What a card is allowed to say once it leaves the phone (the owner's card review).
+const shared = w.cards.filter((c) => c.share);
+check('the shareable cards carry a share block', shared.length >= 4);
+check('the brand is spelled one way, everywhere', shared.every((c) => c.share.brand === 'AUTOMONIE'));
+check('MOST DISCIPLINED keeps its space', !shared.some((c) => /MOSTDISCIPLINED/.test(c.share.eyebrow)));
+check('no shared card carries a naira figure', !shared.some((c) => /₦|N\d|\d{3},\d{3}/.test(`${c.share.big} ${c.share.sub}`)));
+const personShare = w.cards.find((c) => c.id === 'number-one-person');
+check('the shared person card names nobody', personShare && personShare.share.big === 'Your number one person');
+check('the screen version may still show the first name', personShare && personShare.data.name === 'Abby');
+check('no share line uses an em dash', !shared.some((c) => /—/.test(JSON.stringify(c.share))));
+
 console.log(`yearWrapped: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

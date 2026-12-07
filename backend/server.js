@@ -5647,11 +5647,20 @@ app.post('/api/wrapped/anon/:key/statement', wrappedAnonLimiter, uploadSingle, a
       return res.status(400).json({ message: 'Add a statement file or paste the text.' });
     }
     const kept = (rows || []).filter((t) => t && t.date && t.amount);
-    session.rows = [...session.rows, ...kept.map((t) => ({
-      date: t.date, amount: t.amount, type: t.type || (Number(t.amount) < 0 ? 'expense' : 'income'),
-      category: t.category || 'Other', description: String(t.description || '').slice(0, 160),
-      account: String(req.body.account || '').slice(0, 40),
-    }))];
+    session.rows = [...session.rows, ...kept.map((t) => {
+      const type = t.type || (Number(t.amount) < 0 ? 'expense' : 'income');
+      const description = String(t.description || '').slice(0, 160);
+      // The same categoriser the app's own import runs, so a visitor's Wrapped does not come back
+      // saying their biggest category was "Other". No user rules exist here, only the keyword and
+      // merchant layers, which is all an anonymous visitor has.
+      const c = categorise({ txn: { description, type, amount: t.amount } });
+      const kind = classifyKind({ type, description, category: c.category });
+      return {
+        date: t.date, amount: t.amount, type: kind || type,
+        category: t.category && t.category !== 'Other' ? t.category : (c.category || 'Other'),
+        description, account: String(req.body.account || '').slice(0, 40),
+      };
+    })];
     session.counts.statements += 1;
     session.counts.rows = session.rows.length;
     await session.save();

@@ -130,7 +130,9 @@ function yearWrapped(txns = [], opts = {}) {
   }
 
   // 2. Top category, and the roast version of the top four.
-  const cats = byKey(spend, (t) => t.category || 'Other');
+  // "Other is your top category" tells nobody anything, and Other is where an unrecognised merchant
+  // lands, so it is left out of the category cards while staying in the totals.
+  const cats = byKey(spend.filter((t) => (t.category || 'Other') !== 'Other'), (t) => t.category);
   if (cats.length) {
     const [name, { total }] = cats[0];
     add({

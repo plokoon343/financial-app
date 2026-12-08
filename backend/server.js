@@ -45,7 +45,9 @@ const { parseOpayStatement } = require('./lib/opayStatement');
 const { extractStatement: llmExtractStatement } = require('./lib/llmStatement');
 const { extractCounterparty, contactKey, familySignal, isSelf } = require('./lib/counterparty');
 const { inferHolderName, paysHolder } = require('./lib/personName');
+const { yearWrapped } = require('./lib/yearWrapped');
 const { dayString } = require('./lib/dayString');
+const { markOwnMoves } = require('./lib/anonLedger');
 const { displayName: personDisplayName, isPersonContact } = require('./lib/peopleFilter');
 const { normalizeAmount } = require('./lib/amount');
 const { MONTH_MAP, fixYear, isSaneDate, normalizeAnyDate } = require('./lib/dates');
@@ -1252,6 +1254,27 @@ const reconLogSchema = new mongoose.Schema({
   createdAt:  { type: Date, default: Date.now, index: true },
 });
 const ReconLog = mongoose.model('ReconLog', reconLogSchema);
+
+// Money Wrapped for someone who has not signed up (Round 17 Part D). Everything about this record is
+// temporary on purpose: `createdAt` carries a 24 hour expiry, so MongoDB itself removes the whole
+// document, statements and all, whether or not any job of ours runs. The person can also delete it
+// at once from any screen. Nothing here is ever used for marketing, and the logs record counts only.
+const wrappedSessionSchema = new mongoose.Schema({
+  key:       { type: String, required: true, unique: true, index: true },  // 32 random hex, the only way in
+  createdAt: { type: Date, default: Date.now, expires: 24 * 3600 },
+  consent:   {
+    age18:      { type: Boolean, default: false },
+    processing: { type: Boolean, default: false },
+    at:         { type: Date },
+  },
+  roast:   { type: Boolean, default: false },
+  year:    { type: Number, required: true },
+  rows:    { type: Array, default: [] },        // parsed transactions, never written to a user account
+  answers: { type: Object, default: {} },       // the few questions, all skippable
+  counts:  { statements: { type: Number, default: 0 }, rows: { type: Number, default: 0 } },
+});
+const WrappedSession = mongoose.model('WrappedSession', wrappedSessionSchema);
+
 
 // Only real merchant/spend categories feed the SHARED pool. Person-to-person
 // categories (Transfer, Savings, Family & Friends), income, and the catch-alls are
@@ -5566,6 +5589,180 @@ async function calendarContext(u, now) {
   return { now, txns, bills, subs, user: { monthlyIncome: u.monthlyIncome || 0, incomeProfile: u.incomeProfile || '' } };
 }
 const calendarItemOut = (i) => ({ id: i.id, type: i.type, kind: i.kind, periodKey: i.periodKey, title: i.title, text: i.body, body: i.body, route: i.route, tone: i.tone, nextStep: i.nextStep, data: i.data });
+// --------------------------
+// Money Wrapped (Round 17 Part E): a signed-in person's year, computed from their own rows.
+// Every figure comes from lib/yearWrapped, the same module the website flow uses, so the app and the
+// site can never describe the same year differently. Nothing is stored and nothing is sent anywhere:
+// this reads rows and returns numbers. The client decides percentages or amounts, and gentle or
+// roast wording, from the two lines each card already carries.
+// --------------------------
+// --------------------------
+// The no sign-in Wrapped (Round 17 Part D). A visitor consents, adds statements, answers a few
+// questions and gets the same cards a signed-in person gets, because the same rules module computes
+// them. The session is a random key, it holds nothing that identifies anybody, and it deletes itself
+// within 24 hours. Signing up is offered at the end and is never required to see the Wrapped.
+// --------------------------
+const wrappedAnonLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false });
+const anonKey = () => crypto.randomBytes(16).toString('hex');
+const findAnon = async (req) => {
+  const key = String(req.params.key || '').trim();
+  if (!/^[0-9a-f]{32}$/.test(key)) return null;
+  return WrappedSession.findOne({ key });
+};
+
+app.post('/api/wrapped/anon', wrappedAnonLimiter, async (req, res) => {
+  try {
+    const age18 = req.body.age18 === true;
+    const processing = req.body.consent === true;
+    // Both ticks are the lawful basis for touching a statement at all, so neither is assumed.
+    if (!age18 || !processing) return res.status(400).json({ message: 'Both boxes have to be ticked before we can read a statement.' });
+    const year = Number(req.body.year) || birthday.lagosParts(new Date()).year;
+    const session = await WrappedSession.create({
+      key: anonKey(), year, roast: req.body.roast === true,
+      consent: { age18: true, processing: true, at: new Date() },
+    });
+    console.log('[wrapped-anon] session created');
+    res.json({ key: session.key, year, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
+  } catch (e) {
+    console.error('wrapped-anon create', e.message);
+    res.status(500).json({ message: 'Could not start your Wrapped. Try again in a moment.' });
+  }
+});
+
+// A statement, as a file or as pasted text. The same parser the app uses, so the rows are as good as
+// an import, and the file itself is deleted from disk as soon as it is read.
+app.post('/api/wrapped/anon/:key/statement', wrappedAnonLimiter, uploadSingle, async (req, res) => {
+  const session = await findAnon(req);
+  if (!session) { if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); return res.status(404).json({ message: 'That Wrapped has expired. Start again.' }); }
+  try {
+    let rows = [];
+    if (req.file) {
+      const ext = (req.file.originalname.split('.').pop() || '').toLowerCase();
+      const pdfPassword = (req.body.pdfPassword || '').trim();
+      try {
+        if (ext === 'csv' || req.file.mimetype === 'text/csv') rows = await parseCSV(req.file.path);
+        else if (ext === 'xlsx' || ext === 'xls') rows = parseExcel(req.file.path);
+        else if (ext === 'pdf') rows = await parsePDF(req.file.path, pdfPassword);
+        else return res.status(400).json({ message: 'Upload a CSV, Excel or PDF statement, or paste the text.' });
+      } catch (err) {
+        if (isPdfPasswordError(err)) return res.status(401).json({ passwordRequired: !pdfPassword, wrongPassword: !!pdfPassword, message: pdfPassword ? 'That password did not open the file.' : 'This PDF is locked. Enter its password.' });
+        return res.status(422).json({ message: 'We could not read that statement. A digital PDF or CSV from your bank app works best.' });
+      } finally {
+        if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      }
+    } else if (typeof req.body.text === 'string' && req.body.text.trim()) {
+      // Pasted text goes through the same deterministic parser the PDF path uses once the text is
+      // out of the file, so a paste is read exactly as an upload of the same statement would be.
+      const text = req.body.text.slice(0, 500000);
+      rows = parseStatementByBalance(text);
+      if (!rows.length) rows = await llmParseStatement(text).catch(() => []);
+    } else {
+      return res.status(400).json({ message: 'Add a statement file or paste the text.' });
+    }
+    const kept = (rows || []).filter((t) => t && t.date && t.amount);
+    session.rows = [...session.rows, ...kept.map((t) => {
+      const type = t.type || (Number(t.amount) < 0 ? 'expense' : 'income');
+      const description = String(t.description || '').slice(0, 160);
+      // The same categoriser the app's own import runs, so a visitor's Wrapped does not come back
+      // saying their biggest category was "Other". No user rules exist here, only the keyword and
+      // merchant layers, which is all an anonymous visitor has.
+      const c = categorise({ txn: { description, type, amount: t.amount } });
+      const kind = classifyKind({ type, description, category: c.category });
+      return {
+        date: t.date, amount: t.amount, type: kind || type,
+        category: t.category && t.category !== 'Other' ? t.category : (c.category || 'Other'),
+        description, account: String(req.body.account || '').slice(0, 40),
+      };
+    })];
+    // A visitor has no account behind them, so both legs of one movement and money they sent
+    // themselves would read as real money. Mark them before anything counts them.
+    const cleaned = markOwnMoves(session.rows, {});
+    session.rows = cleaned.rows;
+    console.log(`[wrapped-anon] own moves: ${cleaned.paired} paired legs, ${cleaned.selfMoves} to or from the holder`);
+    session.counts.statements += 1;
+    session.counts.rows = session.rows.length;
+    await session.save();
+    console.log(`[wrapped-anon] statement read: ${kept.length} rows, ${session.counts.statements} so far`);
+    res.json({ added: kept.length, rows: session.counts.rows, statements: session.counts.statements });
+  } catch (e) {
+    console.error('wrapped-anon statement', e.message);
+    res.status(500).json({ message: 'Could not read that statement. Try another one.' });
+  }
+});
+
+// The few questions, every one skippable, so an empty answer is a valid answer.
+app.post('/api/wrapped/anon/:key/answers', wrappedAnonLimiter, async (req, res) => {
+  const session = await findAnon(req);
+  if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
+  const answers = req.body && typeof req.body.answers === 'object' ? req.body.answers : {};
+  session.answers = { ...session.answers, ...answers };
+  // The name on the account is the one answer that changes the figures: without it, money the
+  // person sent themselves reads as income. With it, those rows become own moves and stop counting.
+  if (typeof answers.holder === 'string' && answers.holder.trim().length >= 3) {
+    const cleaned = markOwnMoves(session.rows, { holder: answers.holder.trim() });
+    session.rows = cleaned.rows;
+    console.log(`[wrapped-anon] holder given: ${cleaned.selfMoves} rows were money to or from themselves`);
+  }
+  if (typeof req.body.roast === 'boolean') session.roast = req.body.roast;
+  await session.save();
+  res.json({ ok: true });
+});
+
+app.get('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
+  const session = await findAnon(req);
+  if (!session) return res.status(404).json({ message: 'That Wrapped has expired. Start again.' });
+  // When most of what came into an account was moved in from another account of the same person,
+  // one statement cannot tell them their year: their salary is in the other account. Say so, with
+  // the figures that make it true, rather than letting them read a wallet's year as their own.
+  const ownIn = session.rows.filter((r) => r.type === 'internal_transfer' && Number(r.amount) > 0)
+    .reduce((s, r) => s + Math.abs(Number(r.amount) || 0), 0);
+  const realIn = session.rows.filter((r) => r.type === 'income').reduce((s, r) => s + Math.abs(Number(r.amount) || 0), 0);
+  const addMore = ownIn > realIn && ownIn > 0
+    ? 'Most of the money coming into this account was moved in from another account of yours, so your income is in that one. Add its statement for your real year.'
+    : null;
+  const out = yearWrapped(session.rows, { year: session.year });
+  // The next-year figure is the one thing held back for signing up. It is computed from this
+  // person's own statements either way, so the teaser promises nothing that is not already true;
+  // it simply does not travel to a page that has no account behind it.
+  const cards = out.cards.map((c) => (c.id === 'next-year'
+    ? {
+      id: 'next-year-teaser', kind: 'teaser',
+      data: { categories: (c.data.cuts || []).map((x) => x.category), teaser: `We worked out what a tenth off ${(c.data.cuts || []).length} of your categories would save you next year. Save your Wrapped to see the number.` },
+      lines: c.lines,
+    }
+    : c));
+  res.json({ ...out, cards, roast: session.roast, addMore, counts: { ...out.counts, statements: session.counts.statements, ownIn: Math.round(ownIn) }, deletesAt: new Date(session.createdAt.getTime() + 24 * 3600 * 1000).toISOString() });
+});
+
+// "Delete my data now", which every screen of the flow carries.
+app.delete('/api/wrapped/anon/:key', wrappedAnonLimiter, async (req, res) => {
+  const session = await findAnon(req);
+  if (session) { await session.deleteOne(); console.log('[wrapped-anon] session deleted by the visitor'); }
+  res.json({ deleted: true });
+});
+
+app.get('/api/wrapped', auth, async (req, res) => {
+  try {
+    const lagos = birthday.lagosParts(new Date());
+    const year = Number(req.query.year) || lagos.year;
+    if (!(year >= 2015 && year <= lagos.year)) return res.status(400).json({ message: 'That year is not one we can wrap.' });
+    // A Lagos year, so a transaction at half past midnight on 1 January falls in the right one.
+    const from = new Date(Date.UTC(year, 0, 1) - 3600000);
+    const to = new Date(Date.UTC(year + 1, 0, 1) - 3600000);
+    const rows = await Transaction.find({ userId: req.user._id, date: { $gte: from, $lt: to } })
+      .select('amount type category description date').lean();
+    // The person card needs who money went to. The row does not carry it, so it is derived the same
+    // way the People ledger derives it, and only for rows that are money sent to a person.
+    const enriched = rows.map((t) => (t.category === 'Sent to people'
+      ? { ...t, counterparty: extractCounterparty(t.description) || t.description }
+      : t));
+    res.json(yearWrapped(enriched, { year }));
+  } catch (e) {
+    console.error('wrapped', e);
+    res.status(500).json({ message: 'Could not build your Wrapped. Try again in a moment.' });
+  }
+});
+
 app.get('/api/insights/calendar', auth, async (req, res) => {
   try {
     const now = new Date();

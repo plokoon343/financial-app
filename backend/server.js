@@ -235,6 +235,8 @@ const allowedOrigins = [
   ...((process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)),
 ];
 app.use(cors({
+  // The client reads the renewed session token off this header, so it has to survive CORS.
+  exposedHeaders: ['X-Refreshed-Token'],
   origin: (origin, cb) => {
     // Unknown origins get no CORS headers, so the browser blocks them; no server error.
     cb(null, !origin || allowedOrigins.includes(origin));
@@ -2825,6 +2827,15 @@ const auth = async (req, res, next) => {
     // "Log out of all devices": reject tokens issued before the cutoff.
     if (req.user.sessionsValidFrom && decoded.iat && decoded.iat * 1000 < req.user.sessionsValidFrom.getTime()) {
       return res.status(401).json({ message: 'Session ended. Please log in again.', authExpired: true });
+    }
+    // A 30 day token with nothing to renew it means every person is thrown back to the sign-in
+    // screen a month after they signed in, in the middle of whatever they were doing, which is
+    // what happened on the owner's phone mid-capture. A token past a third of its life is now
+    // quietly replaced on any authenticated request: the client stores the new one and nobody is
+    // logged out for still being here. Signing out, a password change and log out of all devices
+    // still end a session at once, because each moves sessionsValidFrom or clears the token.
+    if (decoded.iat && Date.now() - decoded.iat * 1000 > 10 * 86400000) {
+      res.set('X-Refreshed-Token', jwt.sign({ userId: String(req.user._id) }, JWT_SECRET, { expiresIn: '30d' }));
     }
     // When the user was last in the app (for the "not opened in 5 days" nudge and the
     // active-user metrics). At most one write an hour or at the first visit of a Lagos
